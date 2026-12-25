@@ -53,8 +53,8 @@ Exit codes are part of the contract (CI depends on them). The convention:
 
 - `0` — success / conformant / no blocking findings.
 - `1` — the operation ran but the outcome is a failure the user asked us to
-  surface: validation errors, `lint --strict` warnings, a non-`completed` run
-  status, a `NONCONFORMANT` audit, a `format --check` diff.
+  surface: validation errors, `lint --strict` warnings, a run status other than
+  `completed` or `needs_human`, a `NONCONFORMANT` audit, a `format --check` diff.
 - `2` — the command could not run as invoked: a syntax/`ParseError`, a missing
   file, or bad arguments (argparse's own usage errors also use `2`).
 

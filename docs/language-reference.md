@@ -38,7 +38,7 @@ Block headers match, exactly: `^goal <name> {$`, `^pipeline <name> {$`,
 ### `goal Name { … }`
 
 The unit of governed cognition. Contains sections (below), each at most once;
-a duplicate section is a syntax error (`IFLOW005`). Section order in source is
+a duplicate section is a parse error (exit code 2, no `IFLOW` code). Section order in source is
 free — the formatter reorders to the canonical order (meta, objective, context,
 evidence, model, actions, verify, uncertainty, output).
 
@@ -92,7 +92,8 @@ Declares what the run must gather before reasoning. Statement forms — one per
 |--------|------|---------|
 | require | `require <source>` | must be collected; a blocked/missing required source raises the `missing_evidence` signal |
 | optional | `optional <source>` | collected if available; absence is not an error |
-| distrust | `distrust <source>` | may inform but must not be the *sole* support for a conclusion |
+| prefer | `prefer <source>` | a soft preference, shown to the model in the prompt; nothing checks it |
+| distrust | `distrust <source>` | may inform but must not be the *sole* support for a conclusion; `require cites_evidence` fails a result that cites only distrusted sources |
 
 ```iflow
 evidence:
@@ -111,13 +112,16 @@ Free-text modeling instructions (e.g. `propose hypotheses with confidence`,
 keywords.
 
 ### `actions:`
-The behavior envelope. Statement forms — one per **mode**:
+The behavior envelope for the tools the runtime calls to collect evidence. v0 has
+no step that executes an action the model proposes, so allowing or gating an
+action such as `deploy_change` documents intent and feeds the risk profile but
+does not make anything run. Statement forms — one per **mode**:
 
 | Mode | Form | Meaning |
 |------|------|---------|
 | allow | `allow <action>` | the action may run through the gate |
-| deny | `deny <action>` | the action is forbidden; a requested denied action is blocked |
-| require_approval | `require_approval <action>` | allowed only with a matching approval grant |
+| deny | `deny <action>` | the action is forbidden; a tool call under that name is blocked and traced |
+| require_approval | `require_approval <action>` | a tool call under that name needs a matching approval grant |
 
 ```iflow
 actions:
@@ -130,18 +134,27 @@ actions:
 Broad/destructive-looking actions (e.g. `execute_code`) warn `IFLOW011`.
 
 ### `verify:`
-Rules the output must satisfy. Two tiers:
+Rules the output must satisfy. A run completes only if every rule was evaluated
+and passed. Two tiers:
 
 - **Machine-checkable** (evaluated deterministically by the runtime):
-  - `require cites_evidence` — every citation points at collected evidence.
+  - `require cites_evidence` — the result cites at least one collected evidence
+    item, and not only distrusted ones. Citations of evidence that was never
+    collected are dropped and recorded. Free text about citing evidence is
+    lowered to the same check.
   - `check <metric> <op> <number>` — e.g. `check confidence >= 0.7`; `<op>` is
-    one of `< <= > >= ==`. `<metric>` is `confidence` or a declared numeric
-    output field (otherwise `IFLOW007`).
-  - `<subject> must include <phrase>` (a `requires_phrase` predicate) — e.g.
-    `proposed fix must include rollback path`.
-- **Judged** (delegated to an LLM judge tier when `--judge` is set): any other
-  `require <free text>` rule. Flagged `IFLOW021` (info: judged, not
-  machine-checkable).
+    one of `< <= > >= ==` and the number is not negative. `<metric>` is
+    `confidence` or a declared numeric output field (otherwise `IFLOW007`).
+    Anything else after `check` is an error (`IFLOW020`).
+  - a rule containing the word `rollback`, e.g. `proposed fix must include
+    rollback path` (the `requires_phrase` predicate). It passes if the output
+    contains the word "rollback", whatever is said about it. No other phrase is
+    machine-checked: `must include a summary` is a judged rule.
+- **Judged** (delegated to an LLM judge tier when `--judge` is set): every other
+  rule, including any prohibition (`must not`, `no`, `never`, `without`,
+  `avoid`, `cannot`), because the machine predicates test presence only. Flagged
+  `IFLOW021` (info: judged, not machine-checkable). Without a judge the rule is
+  skipped and the run ends `failed_verification`.
 
 ```iflow
 verify:
@@ -155,10 +168,20 @@ A goal with no verify rules warns `IFLOW012`.
 ### `uncertainty:`
 Control flow for doubt. Form: `if <condition> <action>`.
 
-- Conditions: `confidence < <n>` (threshold) or a symbolic signal —
-  `missing_evidence`, `security_risk`, `competing_hypotheses`.
-- Actions: `ask_human` (escalate), `run_discriminating_test`, `block_action`,
-  or an allowed/approval-gated action name.
+- Conditions: `<metric> <op> <n>` (a threshold on `confidence` or a numeric
+  output field, `<n>` not negative) or one symbolic signal —
+  `missing_evidence`, `security_risk`, `competing_hypotheses`. There are no
+  compound conditions; anything else with a comparison or `and`/`or`/`not` is an
+  error (`IFLOW020`).
+- Actions: `ask_human` ends the run `needs_human` and `block_action` ends it
+  `blocked`. Any other action, including `run_discriminating_test` or an
+  allowed/approval-gated action name, is recorded and has no effect.
+- **When a condition cannot be evaluated**, `ask_human` and `block_action` rules
+  trigger. This happens when the model omits the metric or signal, when the
+  confidence is not a number between 0 and 1, and when the signal is unknown
+  (`IFLOW008`). Rules with other actions are recorded as not evaluable.
+- `confidence` is the value after the runtime's fixed shrinkage transform, not
+  the raw value the model reported.
 
 ```iflow
 uncertainty:
@@ -185,14 +208,14 @@ output:
 
 ## Special vocabularies (quick index)
 
-- **Evidence stances**: `require`, `optional`, `distrust`.
+- **Evidence stances**: `require`, `optional`, `prefer`, `distrust`.
 - **Action modes**: `allow`, `deny`, `require_approval`.
-- **Uncertainty conditions**: `confidence < n`, `missing_evidence`,
+- **Uncertainty conditions**: `<metric> <op> <n>`, `missing_evidence`,
   `security_risk`, `competing_hypotheses`.
 - **Uncertainty actions**: `ask_human`, `run_discriminating_test`,
   `block_action`, or a governed action name.
 - **Machine verification predicates**: `cites_evidence`, `check <metric> <op>
-  <n>`, `<subject> must include <phrase>`. Everything else in `verify:` is a
+  <n>`, and presence of the word `rollback`. Everything else in `verify:` is a
   judged rule.
 
 ## Diagnostics
@@ -210,7 +233,7 @@ the advisory tier (warnings + info). Codes as implemented in
 | IFLOW005 | error | output section fails to lower (malformed output) |
 | IFLOW006 | error | conflicting policies for one action (e.g. allow + deny) |
 | IFLOW007 | warning | `check` references a metric that is neither `confidence` nor a declared output field |
-| IFLOW008 | warning | uncertainty condition references an unknown signal |
+| IFLOW008 | warning | uncertainty condition references an unknown signal (with `ask_human` or `block_action` the rule then triggers on every run) |
 | IFLOW009 | warning | exactly one required evidence source (single basis) |
 | IFLOW010 | warning | an action with side effects is allowed without approval |
 | IFLOW011 | warning | an overly broad / destructive-looking action is allowed |
@@ -222,7 +245,7 @@ the advisory tier (warnings + info). Codes as implemented in
 | IFLOW017 | info | untyped output field (defaults to `string`) |
 | IFLOW018 | warning | uncertainty action is neither a built-in primitive nor a governed action |
 | IFLOW019 | error | confidence threshold out of range `[0, 1]` |
-| IFLOW020 | error | a lowering/compile error surfaced as a diagnostic |
+| IFLOW020 | error | a lowering/compile error surfaced as a diagnostic, including a condition or `check` that is not a supported comparison |
 | IFLOW021 | info | verification rule is judged, not machine-checkable |
 | IFLOW022 | warning | uncertainty rule is redundant or can never/always trigger |
 

@@ -1,12 +1,14 @@
 # IntentFlow
 
 **An experimental language for governed LLM workflows.** Compile goals,
-evidence, uncertainty, actions, and verification into an auditable agent plan —
-then prove, after the fact, that a run stayed inside its contract.
+evidence, uncertainty, actions, and verification into an inspectable plan, run
+it, and check the record of the run against the program afterwards.
 
-IntentFlow programs are **contracts**; run traces are **witnesses**; anyone can
-**audit** a witness against the contract without trusting the runtime that
-produced it.
+IntentFlow programs are **contracts**; run traces are **witnesses**; the bundled
+auditor checks a witness against the contract. It detects edits made after the
+run and inconsistent records. It does not re-run the checks, and it cannot detect
+a false record written by whoever produced it. See
+[limitations](limitations.md).
 
 ## Start here
 
@@ -14,7 +16,7 @@ produced it.
   ending with hand-tampering a trace and watching the auditor catch it. No key,
   no network.
 - **[Concepts](concepts.md)** — contract, witness, envelope, trust tiers,
-  calibration, conformance.
+  confidence transformation, conformance.
 - **[Language reference](language-reference.md)** — every section, statement
   form, and diagnostic.
 - **[Embedding](embedding.md)** — drive IntentFlow from Python.

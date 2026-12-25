@@ -1,9 +1,9 @@
-"""Trace conformance auditing: proof-carrying agent behavior.
+"""Trace conformance auditing.
 
 An IntentFlow program is a *contract*; the trace a run emits is the
 *witness*. The auditor replays a result (trace + structured outputs) against
-the compiled plan and checks, independently of the runtime that produced it,
-that the agent stayed inside its envelope:
+the compiled plan and checks, without running anything again, that the record
+stays inside the plan's envelope:
 
 * ``A1`` — every invoked tool action was allowed by the plan;
 * ``A2`` — every approval-gated invocation has a prior approval grant;

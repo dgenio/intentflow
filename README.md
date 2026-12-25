@@ -32,28 +32,37 @@ audited run, ending by tampering with a trace and watching the bundled auditor
 catch one supported inconsistency class.
 
 ```bash
-pip install intentflow
+git clone https://github.com/dgenio/intentflow && cd intentflow
+python3 -m venv .venv && . .venv/bin/activate
+pip install .
 intentflow run examples/opensource_triage.iflow --simulate --trace-out result.json
 intentflow audit examples/opensource_triage.iflow result.json   # CONFORMANT
 python -c "import json; d=json.load(open('result.json')); d['result']['citations']=['E99']; json.dump(d, open('result.json','w'))"
-intentflow audit examples/opensource_triage.iflow result.json   # NONCONFORMANT (E1: phantom citation)
+intentflow audit examples/opensource_triage.iflow result.json   # NONCONFORMANT (R1: result edited, E1: phantom citation)
 ```
 
 ## Install
 
-Install the published package from PyPI. The core has zero runtime dependencies:
+IntentFlow is not on PyPI, so `pip install intentflow` does not work. Install it
+from a clone (Python 3.10 or later). The examples used below are in the clone,
+and the core has zero runtime dependencies:
 
 ```bash
-pip install intentflow
+git clone https://github.com/dgenio/intentflow && cd intentflow
+python3 -m venv .venv && . .venv/bin/activate
+pip install .
 ```
 
 Install only the user-facing capability you need:
 
 ```bash
-pip install "intentflow[openai]"  # OpenAI-compatible backend
-pip install "intentflow[llm]"     # Anthropic backend
-pip install "intentflow[sign]"    # signed traces / verification support
+pip install ".[openai]"  # OpenAI-compatible backend
+pip install ".[llm]"     # Anthropic backend
+pip install ".[sign]"    # Ed25519 trace signatures
 ```
+
+To use it from another project without the examples:
+`pip install "git+https://github.com/dgenio/intentflow"`.
 
 Editable installs, tests, docs tooling, and supply-chain audit tooling are
 maintainer workflows and live in [CONTRIBUTING.md](CONTRIBUTING.md), not in the
@@ -135,8 +144,8 @@ exactly what typed output it promises.
 | Context policy | `context:` | runtime (prompt plan), analyzer bounds |
 | Evidence | `evidence:` (`require`/`optional`/`prefer`/`distrust`) | action gate + `missing_evidence` signal |
 | Reasoning discipline | `model:` | prompt plan |
-| Action governance | `actions:` (`allow`/`require_approval`/`deny`) | the `ActionGate`, outside the model for mediated calls |
-| Verification | `verify:` (`check`, `require`, free text) | implemented machine checks + judged tier; see #160 |
+| Action governance | `actions:` (`allow`/`require_approval`/`deny`) | the `ActionGate`, for the tool calls the runtime makes to collect evidence |
+| Verification | `verify:` (`check`, `require`, free text) | implemented machine checks + judged tier; a rule that was not evaluated fails the run |
 | Uncertainty | `uncertainty:` (`if <cond> <action>`) | run status control flow |
 | Output contract | `output:` (typed fields) | implicit `V0` schema check |
 
@@ -144,6 +153,11 @@ Typed output fields are part of the language: `string`, `number`,
 `boolean`, `markdown` (each with optional `?`), `list[string]`,
 `list[number]`, `object`, `object?`. The full grammar, diagnostics table,
 and invalid examples live in [`docs/language_spec.md`](docs/language_spec.md).
+
+**What `actions:` does not do.** v0 calls tools only to collect evidence. An
+action the model proposes in its output is never executed, and there is no step
+that carries one out. Uncertainty actions other than `ask_human` and
+`block_action` are recorded in the trace but have no effect.
 
 ## CLI
 
@@ -176,14 +190,21 @@ Every handled run ends in exactly one reference-runtime status, and the exit cod
 | `needs_human` | an uncertainty rule escalated (`ask_human`); this is not evidence a human answered | 0 |
 | `blocked` | policy stopped the action (`block_action`) | 1 |
 | `failed_validation` | analyzer errors; nothing executed | 1 |
-| `failed_verification` | an evaluated verification check failed | 1 |
+| `failed_verification` | a verification check failed or could not be evaluated | 1 |
 | `backend_error` | backend failed / unusable output | 1 |
+| `failed` | the run stopped on an unexpected error; the partial result says where | 1 |
 
-**Known v0 verification-completeness gap:** issue #160 tracks that a declared
-mandatory check can currently be `skipped`/unevaluable without necessarily
-forcing the overall verification result to fail. Until that is fixed, inspect
-individual check statuses and do not interpret `verification.passed=true` as
-proof that every declared mandatory rule was evaluated.
+Safeguards that cannot be evaluated do not count as satisfied:
+
+- a `verify:` rule that was skipped (for example a judged rule with no
+  `--judge`) makes verification `incomplete` and the run `failed_verification`;
+- an `ask_human` or `block_action` rule triggers when its condition cannot be
+  evaluated, for example because the model left out the confidence it tests.
+
+When several statuses apply, the first of `backend_error`, `blocked`,
+`needs_human`, `failed_verification` is reported. So `needs_human`, which exits
+0, can hide a failed check. Scripts should read `status` and
+`verification.status`, not only the exit code.
 
 ## Simulation mode (default)
 
@@ -213,9 +234,21 @@ the action gate*: a goal that requires `logs` but does not allow
 ## Real backend mode
 
 ```bash
-OPENAI_API_KEY=... intentflow run examples/opensource_triage.iflow --backend openai
-ANTHROPIC_API_KEY=... intentflow run examples/opensource_triage.iflow --backend anthropic
+OPENAI_API_KEY=... intentflow run examples/opensource_triage.iflow \
+    --backend openai --judge openai --workspace examples/workspace
+ANTHROPIC_API_KEY=... intentflow run examples/opensource_triage.iflow \
+    --backend anthropic --judge anthropic --workspace examples/workspace
 ```
+
+Two flags matter here. Without `--workspace` (or tools registered from Python)
+the model sees placeholder text instead of evidence, and `run` warns about it.
+Without `--judge`, this example's two judged rules cannot be evaluated and the
+run ends `failed_verification`.
+
+`--workspace` serves a fixed list of source names (`logs`, `config`, `diff`,
+`issue_body`, `comments`, and others in
+[`intentflow/tools.py`](intentflow/tools.py)). For any other source, register a
+tool from Python with `register_tool()`.
 
 Real backends sit behind the same reference-runtime governance path and return
 a full `BackendResponse` (raw text, parsed JSON, model, latency, token usage,
@@ -248,9 +281,15 @@ intentflow audit  examples/opensource_triage.iflow traces/TriageGitHubIssue-*.js
 ```
 
 `audit` recompiles the source and checks the **specific v0 invariants implemented
-by the bundled auditor**: selected action/approval consistency, citation and
-evidence relationships, status/check consistency, trace-chain integrity,
-supported format versions, and configured signatures where applicable.
+by the bundled auditor**: that the trace ran this program and committed to this
+result, selected action/approval consistency, citation and evidence
+relationships, status/check consistency, trace-chain integrity, supported format
+versions, and configured signatures where applicable. Auditing a
+`--trace-stream` file checks chain integrity and the program only.
+
+It does not re-run the checks: a recorded `pass` is taken as recorded. Anyone who
+can write a chain from scratch can write a consistent false record. For an
+unsigned record that is anyone; for a signed one it is whoever holds the key.
 
 The auditor is developed in the same project and shares v0 formats/design
 assumptions with the runtime. A conformant result therefore means the bundled
@@ -360,8 +399,8 @@ v0 is an experimental but working reference language/runtime and is now frozen
 except for bounded maintenance. Known limits include: line-oriented grammar, no
 compound conditions, a fixed confidence shrinkage map rather than demonstrated
 statistical calibration, `object` outputs untyped inside, limited uncertainty
-control flow, linear pipelines, and the verification-completeness gap tracked in
-#160. The simulator mocks cognition; it never pretends otherwise.
+control flow, linear pipelines, and an auditor that takes recorded check results
+as recorded. The simulator mocks cognition; it never pretends otherwise.
 
 The stronger v1 direction is explicitly **unproven**. Its first job is to beat a
 strong policy + exact request/approval/receipt + signed-attestation baseline on
@@ -401,8 +440,8 @@ docs/             quickstart, language reference, concepts, architecture, ADRs
 ## Citing IntentFlow
 
 IntentFlow includes [`CITATION.cff`](CITATION.cff) so GitHub can render
-repository citation metadata. For papers and reports, cite the repository
-version you used. For example:
+repository citation metadata. For papers and reports, cite the release you used,
+or the commit hash if you used `main`. For example:
 
 ```bibtex
 @software{intentflow,

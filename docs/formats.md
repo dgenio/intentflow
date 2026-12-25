@@ -1,8 +1,8 @@
 # IntentFlow artifact formats and versioning
 
 IntentFlow emits two machine-readable contract artifacts. Third parties consume
-them without trusting the runtime, so their shapes and versions are part of the
-public contract.
+them with their own tools, so their shapes and versions are part of the public
+contract.
 
 | Artifact | Produced by | Version field | Version constant | Schema |
 |----------|-------------|---------------|------------------|--------|
@@ -49,6 +49,46 @@ with a matching IntentFlow release to produce a current, auditable artifact.
 There is no in-place migration of old witnesses; the source program plus a
 current runtime reproduces an equivalent one.
 
+## Trace format history
+
+Current versions: plan `0.2`, trace `0.2`.
+
+### Trace 0.2
+
+A 0.1 witness hashed and signed only the trace *events*. The outputs, status,
+evidence, and citations sat beside the signed chain, so they could be edited and
+the witness still audited as conformant. A witness could also be audited against
+a different program. 0.2 closes both:
+
+- `run_started` records `plan_digest`, the SHA-256 of the compiled goal plan.
+  Line numbers and the source path are left out, so moving the file or adding a
+  comment does not change it.
+- `run_completed` and `run_failed` record `result_digest`, the SHA-256 of the
+  result without `trace`, `trace_chain`, `trace_id`, `summary.trace_id`,
+  `failure`, and `failure_receipt`.
+- `trace_id` is derived from `plan_digest` and the chain root.
+
+Both digests hash JSON with sorted keys, as in
+[ADR 0001](adr/0001-canonical-json-hashing.md).
+
+The auditor gained these codes:
+
+| Code | Meaning |
+|------|---------|
+| `R1` | the result, or the witness file's `status` or `trace_id`, is not what the trace committed to |
+| `E2` | required evidence was neither collected nor recorded as missing |
+| `P3` | the trace ran under a different plan |
+| `P4` | a pipeline result does not match the declared pipeline |
+
+**Migration.** 0.1 witnesses are reported as `P2` and cannot be upgraded, because
+the digests were never recorded. Re-run the program. If you must check an old
+witness, use the IntentFlow version that produced it, and keep in mind that its
+verdict does not cover the reported result.
+
+**Not covered in 0.2.** The witness file's `timestamp`, `source`, `source_hash`,
+`plan_hash`, `backend`, and `intentflow_version`; the `failure_receipt`; and
+whether a recorded check result is right. See [`limitations.md`](limitations.md).
+
 ## Consuming the schemas
 
 The schemas are JSON Schema **draft 2020-12** and live under
@@ -56,8 +96,9 @@ The schemas are JSON Schema **draft 2020-12** and live under
 artifact's shape — an independent auditor, trace viewer, or storage layer in any
 language can validate against them.
 
-The schemas are intentionally strict at the top level (`additionalProperties:
-false`, so shape drift is caught) and typed on the verifiable trace/witness
+The plan schema is strict at the top level (`additionalProperties: false`, so
+shape drift is caught); the result schema allows extra fields. Both are typed on
+the verifiable trace/witness
 structures (hash-chain links are 64-hex, sequence numbers are positive
 integers, statuses are an enum). Rich nested *plan policy* objects are typed as
 objects but not exhaustively constrained, so the schema documents the contract

@@ -61,7 +61,7 @@ Two guarantees keep the internals honest:
   underscore-prefixed names. The lexical grammar shared by the parser and the
   formatter lives in a dedicated internal module, `intentflow._grammar`, rather
   than the formatter reaching into `intentflow.parser`'s private regexes.
-- **Zero-runtime-dependency core.** `pip install intentflow` pulls in no
+- **Zero-runtime-dependency core.** Installing the base package pulls in no
   third-party packages; provider SDKs, signing, and schema validation are
   optional extras. This is enforced by `tests/test_dependency_policy.py`.
 

@@ -28,7 +28,7 @@ LLM / mediated tool calls         — simulated by default; supported real backe
     ↓
 Result + explicit status          — completed | needs_human | blocked |
                                     failed_validation | failed_verification |
-                                    backend_error, plus optional trace artifacts
+                                    backend_error | failed, plus optional trace artifacts
 ```
 
 The layers make governance intent explicit and move some controls outside prompt prose. They do **not** prove that every application/external action path is mediated or that external evidence/actions are truthful.
@@ -51,13 +51,13 @@ The plan is plain JSON: normalized objective, evidence by stance, actions by gov
 
 The prompt plan keeps concerns inspectable — `system`, `objective`, `evidence`, `actions_allowed`, `actions_denied`, `verify`, `uncertainty`, `output` — instead of one opaque mega-prompt. This improves reviewability; prompt text itself is not enforcement.
 
-Verification declarations include implemented machine-check forms such as `cites_evidence`, `requires_phrase`, and `threshold_check`, plus `judged` rules. Judged rules require a judge to be evaluated and otherwise appear as skipped. **Known v0 gap:** #160 tracks that skipped/unevaluable mandatory rules can currently leave the overall checklist marked passed.
+Verification declarations include implemented machine-check forms such as `cites_evidence`, `requires_phrase`, and `threshold_check`, plus `judged` rules. Judged rules require a judge to be evaluated and otherwise appear as skipped. A rule stated as a prohibition ("must not include …") is always judged, because the machine predicates only test presence. Any skipped or unevaluable rule makes verification `incomplete`, which prevents `completed`.
 
 Semantic validation runs before plan emission for supported static errors/warnings. Analyzer coverage is intentionally finite; passing validation is not a complete policy/security proof.
 
 ### Plan → Execution (`runtime.py`, `backends.py`, `tools.py`)
 
-The runtime is an explicit 13-phase reference machine with six handled statuses. Cognition is a pluggable backend behind `respond(plan, evidence, system, user) -> BackendResponse` (raw text, parsed JSON, model name, latency, token usage, finish reason). Implementations include deterministic simulation, a mock backend, supported real model backends, and cassette replay.
+The runtime is an explicit 13-phase reference machine with seven statuses. Cognition is a pluggable backend behind `respond(plan, evidence, system, user) -> BackendResponse` (raw text, parsed JSON, model name, latency, token usage, finish reason). Implementations include deterministic simulation, a mock backend, supported real model backends, and cassette replay.
 
 All supported backends feed the same reference runtime. This prevents a backend implementation from choosing the runtime's ActionGate result, but it does **not** establish complete mediation outside the reference application path.
 
@@ -65,11 +65,11 @@ External model/judge calls use explicit timeout/retry controls in `reliability.p
 
 Governance behavior lives outside the cognition backend where v0 implements it:
 
-1. **ActionGate mediation.** Registered tool calls made through `ActionGate` are checked against allowed, approval-required, and denied action names. Denied/unlisted actions are blocked before the handler runs. This guarantee applies only to mediated calls; other credentials/SDK/process paths are outside it.
+1. **ActionGate mediation.** Registered tool calls made through `ActionGate` are checked against allowed, approval-required, and denied action names. Denied/unlisted actions are blocked before the handler runs. The runtime makes such calls only to collect evidence; it never executes an action the model proposes. This guarantee applies only to mediated calls; other credentials/SDK/process paths are outside it.
 2. **Confidence transformation.** The runtime applies a deterministic shrinkage mapping before uncertainty thresholds. The raw and transformed values can be recorded. The map is a control-flow transform, **not empirical probabilistic calibration**.
-3. **Verification records.** Implemented predicates evaluate structured run state; judged rules use a separate model-judge tier when configured. A machine-evaluated predicate is evidence about that predicate only, not proof of semantic correctness or external truth. #160 covers mandatory skipped-check completeness.
+3. **Verification records.** Implemented predicates evaluate structured run state; judged rules use a separate model-judge tier when configured. A machine-evaluated predicate is evidence about that predicate only, not proof of semantic correctness or external truth. A rule that was not evaluated counts as not satisfied.
 4. **Trace recording.** Events successfully recorded by the reference runtime are ordered/hash-linked and snapshot their detail at record time. Process/host/storage failures can still produce incomplete or missing artifacts; avoid calling the trace universally complete.
-5. **Uncertainty control flow.** `ask_human` marks the run `needs_human`; current `main` does not fabricate an approval response. `block_action` marks the run blocked. `needs_human` means unresolved human review is required, not that a human answered.
+5. **Uncertainty control flow.** `ask_human` marks the run `needs_human`; current `main` does not fabricate an approval response. `block_action` marks the run blocked. Both also trigger when their condition cannot be evaluated. Other actions are recorded without effect. `needs_human` means unresolved human review is required, not that a human answered.
 
 ### Zero-runtime-dependency core
 
@@ -89,13 +89,15 @@ The bundled auditor is a **v0 consistency/conformance checker**, not an independ
 
 It recompiles supported source and checks the invariants implemented in `intentflow/auditor.py`, including selected properties around:
 
+- whether the trace ran this plan and committed to this result (digests in the first and terminal events);
 - action allow/deny/approval records;
 - trace order/hash links and configured signatures;
 - citations/evidence relationships;
 - uncertainty-rule/check coverage as implemented;
 - reported status/check consistency;
 - supported format versions;
-- output-schema consistency.
+- output-schema consistency;
+- pipeline structure: stages present, in order, and passed on unaltered.
 
 A conformant verdict means those bundled checks accepted the supplied artifacts under their assumptions. Because the auditor and runtime share project formats/design vocabulary, they may share conceptual defects.
 
@@ -106,7 +108,7 @@ The auditor does **not** establish, by itself:
 - correctness of LLM reasoning;
 - correctness of GitHub/MCP/provider implementations;
 - exact request-bound authorization beyond the binding implemented by a specific integration;
-- completeness of mandatory verification while #160 remains open.
+- that a recorded check result is right. It does not re-run checks, so whoever can write a chain from scratch (anyone for an unsigned record, the key holder for a signed one) can write a consistent false record.
 
 The v1 programme specifically tests whether a smaller portable action-assurance artifact plus genuinely independent verification adds value beyond a strong policy/signed-attestation baseline.
 
@@ -115,10 +117,10 @@ The v1 programme specifically tests whether a smaller portable action-assurance 
 Three mechanisms are distinct:
 
 - **Approval channels (`tools.py`).** Approval-gated `ActionGate` calls can consult pre-grant, TTY, webhook, or callback approvers. These are implementation-level action approvals. They are not yet a portable proof that approval was bound to every exact argument, tool descriptor, state, receipt, and postcondition.
-- **Judge tier (`judges.py`).** Judged verification can use a model judge with named rationale. It remains an opinion from another model, not a deterministic proof. Without a judge, the v0 rule is skipped; #160 tracks the overall completeness consequence.
+- **Judge tier (`judges.py`).** Judged verification can use a model judge with named rationale. It remains an opinion from another model, not a deterministic proof. Without a judge the rule is skipped and the run cannot complete.
 - **Trace integrity/signing (`trace.py`, `signing.py`).** Hash links can detect edits that do not recompute the chain. Unsigned chains provide an integrity structure, not producer authenticity. Configured HMAC/Ed25519 signatures can authenticate supported sealed bytes under their key-management/crypto assumptions. They do not prove the recorded external facts are true.
 
-`--trace-stream` can flush a hash-linked JSONL prefix as events occur. A crash may leave a valid prefix, but a process/host/storage failure can also prevent complete durable recording; a prefix is not a complete-run proof.
+`--trace-stream` can flush a hash-linked JSONL prefix as events occur. A crash may leave a valid prefix, but a process/host/storage failure can also prevent complete durable recording; a prefix is not a complete-run proof. A file with several goals or a pipeline holds one chain per run. Streams are unsigned, and auditing one checks chain integrity and the program only.
 
 ### Embedding (`api.py`)
 

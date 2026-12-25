@@ -164,7 +164,8 @@ Stances:
 * `optional X` — used when available; its absence raises nothing.
 * `prefer X` — a soft preference, surfaced in the prompt plan.
 * `distrust X` — may be read but must never be the sole support for a
-  claim.
+  claim. `require cites_evidence` fails a result that cites only distrusted
+  sources.
 
 A goal with no `require` lines gets IFLOW014 (warning); exactly one gets
 IFLOW009 (warning). In pipelines, `require GoalName.field` consumes an
@@ -191,6 +192,9 @@ actions:
   deny close_issue
 ```
 
+These rules govern the tools the runtime calls to collect evidence. v0 has no
+step that executes an action the model proposes.
+
 * `allow X` — the runtime may invoke `X`.
 * `require_approval X` — `X` blocks until a human approval channel grants
   it; fail-closed.
@@ -216,21 +220,25 @@ verify:
 Three statement forms:
 
 * `check <metric> <op> <number>` — a **machine** threshold check. `<op>` is
-  one of `< <= > >= ==`. `confidence` always refers to the calibrated run
-  confidence; any other metric must name a numeric output field (else
+  one of `< <= > >= ==` and `<number>` is not negative; anything else is an
+  error (IFLOW020). `confidence` always refers to the run confidence after the
+  shrinkage transform; any other metric must name a numeric output field (else
   IFLOW007).
 * `require <name>` — a named requirement. `require cites_evidence` is
   **machine**-checked (the result must cite collected evidence ids). Any
   other name is **judged**: evaluated by an LLM judge when one is
-  configured (`--judge`), otherwise recorded as *skipped* — never silently
-  passed (IFLOW021, info).
+  configured (`--judge`), otherwise recorded as *skipped* (IFLOW021, info).
+  A skipped rule leaves verification incomplete, so the run cannot complete.
 * Free text — classified by the compiler: text containing a citation verb
   becomes `cites_evidence`; text containing "rollback" becomes a machine
-  `requires_phrase` check; everything else is judged.
+  `requires_phrase` check that passes when the output contains that word;
+  everything else is judged. A negated rule ("must not include a rollback") is
+  always judged, because the machine predicates test presence only.
 
 The runtime always prepends an implicit machine check `V0`: *the output
-conforms to the declared schema*. A failed machine check makes the run end
-in `failed_verification`; it can never be reported as success.
+conforms to the declared schema*. A failed or unevaluated check makes the run
+end in `failed_verification` unless `backend_error`, `blocked`, or `needs_human`
+applies; it can never be reported as `completed`.
 
 ### 3.8 `uncertainty:`
 
@@ -243,8 +251,9 @@ uncertainty:
 
 Two condition forms:
 
-* `if <metric> <op> <number> <action>` — threshold on the calibrated
-  confidence (or a numeric output field).
+* `if <metric> <op> <number> <action>` — threshold on the transformed
+  confidence (or a numeric output field). `<number>` is not negative. Compound
+  conditions and comparisons between fields are errors (IFLOW020).
 * `if <signal> <action>` — a symbolic signal. Known signals:
   * `missing_evidence` — a required evidence source could not be collected;
   * `security_risk` — the compiled risk profile is `high`, or the backend
@@ -252,7 +261,13 @@ Two condition forms:
   * `competing_hypotheses` — the backend reported non-empty
     `"alternatives"`.
 
-  Unknown signals are recorded in the trace but never evaluated (IFLOW008).
+  The model is asked to report `security_risk` and `alternatives` only when a
+  rule uses them.
+
+A condition that cannot be evaluated makes an `ask_human` or `block_action` rule
+**trigger**: the model omitted the metric or signal, reported a confidence that is
+not a number between 0 and 1, or the signal is unknown (IFLOW008). A rule with any
+other action is recorded as not evaluable and has no effect.
 
 Actions are either built-in escalation primitives or a declared
 allowed/approval-gated action (anything else: IFLOW018). Primitives:
@@ -318,8 +333,8 @@ pipeline takes that stage's status.
 
 ```json
 {
-  "intentflow_version": "0.5.0",
-  "plan_version": "0.2",
+  "intentflow_version": "0.7.0.dev0",
+  "format_version": "0.2",
   "source": "examples/opensource_triage.iflow",
   "source_hash": "<sha256 of the source text>",
   "goals": [ { ...one plan per goal... } ],
@@ -356,14 +371,16 @@ and ends in exactly one status:
 | `needs_human` | an uncertainty rule escalated (`ask_human`) |
 | `blocked` | policy blocked the run (`block_action`) |
 | `failed_validation` | analyzer errors; nothing executed |
-| `failed_verification` | a machine verification check failed |
+| `failed_verification` | a verification rule failed or could not be evaluated |
 | `backend_error` | the backend failed or returned unusable output |
+| `failed` | the run stopped on an unexpected error; the result is partial |
 
 Status precedence when several apply: `backend_error` > `blocked` >
 `needs_human` > `failed_verification` > `completed`.
 
-Raw model confidence is **calibrated** (currently shrinkage toward 0.5,
-factor 0.8) before any threshold fires. Citations to evidence ids that were
+Raw model confidence goes through a fixed transform (shrinkage toward 0.5,
+factor 0.8) before any threshold fires. The plan calls this `calibration`; it is
+not a statistical calibration. Citations to evidence ids that were
 never collected are dropped (and traced).
 
 ## 7. Invalid examples

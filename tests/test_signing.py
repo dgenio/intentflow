@@ -3,7 +3,7 @@
 A witness signed with an Ed25519 private key verifies with only the public key —
 no shared secret. These tests need the ``sign`` extra (``cryptography``); they
 skip cleanly when it is absent. A separate test asserts the core import path
-never pulls in ``cryptography`` at module load, so ``pip install intentflow``
+never pulls in ``cryptography`` at module load, so a base install
 (no extras) still imports and runs.
 """
 

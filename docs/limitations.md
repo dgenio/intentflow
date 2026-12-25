@@ -8,18 +8,19 @@ For precise positive claims and evidence, see [`../CLAIMS.md`](../CLAIMS.md). Fo
 
 | Area | What v0 does | Important limitation |
 | --- | --- | --- |
-| Action mediation | Calls routed through `ActionGate` are checked against allowed/approval-required/denied action names | It does not prove every possible application/tool path is mediated; action-name policy is not exact argument binding |
+| Action mediation | Calls routed through `ActionGate` are checked against allowed/approval-required/denied action names | The runtime calls tools only to collect evidence; actions a model proposes are never executed. The gate does not prove every possible application/tool path is mediated; action-name policy is not exact argument binding |
 | Approval | Approval-gated `ActionGate` calls can use pre-grant, TTY, webhook, or callback approvers | The approval contract is a v0 implementation mechanism, not a portable exact-request assurance transaction |
 | `ask_human` | A triggered rule records an escalation and resolves the run to `needs_human` | It is not a durable suspend/resume workflow and `needs_human` does not mean a human answered |
-| Verification | Machine checks and optional judged checks produce per-rule records | Until #160 is fixed, a mandatory rule that becomes `skipped`/unevaluable may not force overall verification failure |
-| Judged rules | A configured model judge can evaluate judged rules in a separate trust tier | A judge opinion is not a machine proof; without a judge a rule may be skipped |
+| Verification | Machine checks and optional judged checks produce per-rule records; a failed, skipped, or unevaluable rule prevents `completed` | `needs_human` outranks `failed_verification` and exits 0. `requires_phrase` checks that a word is present, not what is said about it |
+| Uncertainty rules | `ask_human` and `block_action` rules trigger when their condition cannot be evaluated | Other actions are only recorded; a wrong value the model does report is taken as reported |
+| Judged rules | A configured model judge can evaluate judged rules in a separate trust tier | A judge opinion is not a machine proof; without a judge the rule is skipped and the run ends `failed_verification`. The simulated judge always passes |
 | Confidence | The runtime applies a deterministic shrinkage mapping before threshold rules | This is not empirical/statistical calibration; the numeric value should not be presented as calibrated probability |
 | Evidence trust | Evidence has provenance/stance metadata and untrusted content is structured for prompts | Prompt instructions and metadata do not prove source truth or prevent every prompt-injection effect |
-| `distrust` | Distrusted sources are represented explicitly in the plan/runtime | Any enforcement claim is limited to machine checks actually implemented; do not generalize prompt guidance into formal trust guarantees |
+| `distrust` | `require cites_evidence` fails a result supported only by distrusted sources | It counts citations, not which claim each one supports; the rest is prompt guidance |
 | Context policy | Context declarations influence prompt planning and some analyzer/runtime behavior | v0 is not a complete context-isolation or information-flow enforcement system |
-| Hash chain | Trace events are linked so post-hoc edits break the recorded chain unless links are recomputed | Unsigned chains establish internal integrity structure, not producer authenticity |
+| Hash chain | Trace events are linked, and commit to the plan and the result, so post-hoc edits show unless the links are recomputed | Unsigned chains establish internal integrity structure, not producer authenticity |
 | Signatures | Optional HMAC/Ed25519 mechanisms can authenticate supported trace artifacts under configured keys | Signatures authenticate bytes/key identity, not semantic correctness or external truth |
-| Bundled auditor | Recomputes selected v0 format/action/evidence/status/trace/signature consistency checks | It shares project formats/assumptions with the runtime and is not an independently developed standards verifier |
+| Bundled auditor | Recomputes selected v0 format/action/evidence/status/trace/signature consistency checks | It takes recorded check results as recorded and does not re-run them. It shares project formats/assumptions with the runtime and is not an independently developed standards verifier |
 | External execution | Tool events record what the reference runtime observed/invoked through its path | A trace does not prove an external service behaved truthfully or that no out-of-band mutation occurred |
 | Failure artifacts | Configured successful/handled paths can produce replayable artifacts; streamed traces can preserve valid prefixes | Process kill, host/storage failure, or failure before durable recording can still leave incomplete or missing artifacts |
 | Pipelines | v0 can run linear composed stages and retain per-stage results/traces | This is not a general workflow engine or proof of distributed transaction semantics |
@@ -48,17 +49,15 @@ Current `ask_human` behavior is deliberately conservative:
 
 The remaining limitation is workflow completeness: v0 does not provide a durable state machine for requested/answered/denied/expired escalation. A `needs_human` result should be treated as unresolved human authority, not as approval.
 
-## Verification completeness (#160)
+## Verification and uncertainty rules
 
-Current v0 differentiates `pass`, `fail`, and `skipped` verification records. However, overall verification currently treats the absence of explicit `fail` as success. Therefore a declared mandatory check that becomes `skipped`—for example an unsupported metric or judged rule with no judge—can leave the overall checklist marked passed.
+A rule that was not evaluated never counts as satisfied. `verification.status` is `passed`, `failed`, or `incomplete`, and only `passed` allows `completed`. An `ask_human` or `block_action` rule triggers when its condition cannot be evaluated.
 
-Until #160 lands:
+What remains limited:
 
-- inspect individual check statuses;
-- do not treat `verification.passed=true` as proof every declared mandatory rule was evaluated;
-- do not describe successful v0 verification as complete mandatory-obligation proof.
-
-This is the highest-priority remaining v0 correctness gap in the assurance story.
+- when a run both escalates and fails a check, its status is `needs_human` and the exit code is 0;
+- a passing check is only as strong as its predicate. `requires_phrase` looks for the word "rollback" and nothing more;
+- the model supplies the confidence, metrics, and signals that rules test. The runtime can tell that one is missing or malformed, not that it is wrong.
 
 ## Confidence is not empirically calibrated
 
@@ -72,11 +71,11 @@ These are separate properties:
 2. **Configured signatures** can authenticate the sealed bytes to a key identity under cryptographic/key-management assumptions.
 3. Neither property proves the external evidence was truthful, the model reasoned correctly, or the external action actually happened exactly as described.
 
-A signed false statement is still a false statement.
+A signed false statement is still a false statement. The auditor does not re-run checks, so whoever can write a chain from scratch can write a consistent false record: anyone for an unsigned record, the key holder for a signed one. If the operator of the runtime also holds the key, the signature protects the record from others, not from the operator.
 
 ## Bundled auditor trust boundary
 
-The bundled auditor is useful because it can re-evaluate selected invariants without executing the model/tool path again. But it is developed in the same repository, shares the same v0 format vocabulary, and may share conceptual defects with the runtime.
+The bundled auditor is useful because it can check selected invariants without executing the model/tool path again. But it is developed in the same repository, shares the same v0 format vocabulary, and may share conceptual defects with the runtime.
 
 Therefore describe it as a **bundled consistency/conformance checker**, not as an independently developed formal verifier.
 

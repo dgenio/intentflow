@@ -29,7 +29,7 @@ Verification records two distinct kinds of result:
 
 A machine-evaluated pass means the implemented predicate passed; it is not automatically proof of semantic correctness or external truth. A judged result is a model opinion, not a deterministic proof.
 
-Without a judge, judged rules are recorded as skipped. Issue #160 tracks the v0 gap where skipped/unevaluable mandatory rules may not force overall verification failure.
+Without a judge, judged rules are recorded as skipped. A skipped or unevaluable rule leaves verification `incomplete`, and the run ends `failed_verification` unless a higher-priority status applies.
 
 ## Confidence transformation
 
@@ -38,6 +38,8 @@ The simulator/runtime can apply a deterministic shrinkage mapping to raw confide
 The mapping is **not empirical evidence of statistically calibrated probability**. Public wording should call it a confidence transformation/shrinkage map unless a separate calibration study establishes more.
 
 ## Escalation
+
+An `ask_human` or `block_action` rule triggers when its condition is true, and also when the condition cannot be evaluated, for example because the model left out the confidence it tests.
 
 When an `uncertainty:` condition triggers `ask_human`, current v0 records an escalation and resolves the run to `needs_human`; it does not fabricate a human approval response.
 
@@ -56,14 +58,20 @@ The current check vocabulary includes selected properties such as:
 | A3 | denied action names are not recorded as invoked |
 | T1/T2 | supported trace sequence/phase ordering properties |
 | T3 | hash-chain and configured signature/seal checks |
+| R1 | the result (and the witness file's status and trace id) is the one the trace committed to |
 | E1 | citation/evidence consistency |
+| E2 | required evidence was collected, or its absence recorded |
 | U1 | uncertainty-rule coverage as implemented |
 | V1 | verification-record consistency as implemented |
 | S1 | reported status consistency as implemented |
 | O1 | output/schema consistency |
 | P1/P2 | goal/stage and supported-format-version checks |
+| P3 | the trace ran under this program, not another one |
+| P4 | a pipeline result has the declared stages, in order, with unaltered stage outputs |
 
 The authoritative list is the module documentation/implementation in `intentflow/auditor.py`.
+
+The auditor does not re-run the checks it reads about. A recorded `pass` is taken as recorded, so whoever can write a chain from scratch can write a consistent false record.
 
 Conformance does **not** mean the auditor independently proves that the run “stayed inside” every real-world security boundary. The auditor and runtime share v0 formats/design assumptions, and the bundled checker cannot establish complete mediation, external truth, model reasoning correctness, or properties that are not encoded in its checks.
 

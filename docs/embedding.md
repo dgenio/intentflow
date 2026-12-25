@@ -27,8 +27,10 @@ exposes `validate()`, `compile()`, `inspect()`, `explain()`, `run()`, and
 ## Register governed tools
 
 Wire your own Python functions to the evidence sources a goal requires. The
-handler runs **only** through the ActionGate — a source with no registered tool
-(and no workspace) is not silently invented:
+handler runs **only** through the ActionGate and must return text. With no tools
+registered and no workspace at all, every source gets placeholder text, which is
+meant for simulation only. Once you register a tool or pass a workspace, a
+required source that nothing serves counts as missing evidence:
 
 ```python
 def read_ticket(source: str) -> str:
@@ -81,8 +83,10 @@ elif result["status"] == "needs_human":
 
 ## Persist and audit the witness
 
-The result is the witness. Save it, then verify it in a separate step — exactly
-what a third party (CI, a reviewer) would do, trusting only the file:
+The result is the witness. Save it, then check it in a separate step, as CI or a
+reviewer would. The check covers edits made after the run. It takes recorded
+check results as recorded, and the HMAC key used here can also forge, so the
+reviewer still trusts whoever ran the program:
 
 ```python
 import json
