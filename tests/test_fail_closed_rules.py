@@ -106,6 +106,22 @@ def test_a_metric_that_is_not_a_number_triggers_its_block_rule(risk: Any) -> Non
     assert result["verification"]["checks"][0]["status"] == "fail"
 
 
+@pytest.mark.parametrize(
+    ("reply", "status"),
+    [
+        ({"alternatives": []}, "completed"),
+        ({"alternatives": ["another cause"]}, "blocked"),
+        ({}, "blocked"),
+        ({"alternatives": "none"}, "blocked"),
+    ],
+)
+def test_alternatives_must_be_reported_as_a_list(
+    reply: dict[str, Any], status: str
+) -> None:
+    source = _source("if competing_hypotheses block_action")
+    assert _run(source, confidence=0.9, **reply)["status"] == status
+
+
 @pytest.mark.parametrize("name", ["score2", "riskScore", "Risk_2"])
 def test_a_rule_can_test_any_declared_numeric_field(name: str) -> None:
     source = _source(
