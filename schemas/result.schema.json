@@ -37,7 +37,8 @@
             "blocked",
             "failed_validation",
             "failed_verification",
-            "backend_error"
+            "backend_error",
+            "failed"
           ]
         },
         "phases": { "type": "array" },

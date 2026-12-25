@@ -12,26 +12,38 @@ that the agent stayed inside its envelope:
 * ``T2`` — phases ran in canonical order;
 * ``T3`` — the trace hash chain is intact (tamper-evident standalone) and,
   if sealed/signed, the root and HMAC signature verify;
+* ``R1`` — the reported result is the one the trace committed to: outputs,
+  evidence, citations, confidence, and status match the ``result_digest`` in
+  the terminal event, so none can be edited next to an intact chain;
 * ``E1`` — every citation in the result points at collected evidence;
-* ``U1`` — every uncertainty rule in the plan was evaluated or recorded;
+* ``E2`` — every evidence source the plan requires was collected, or its
+  absence was recorded;
+* ``U1`` — every uncertainty rule in the plan (condition *and* action) was
+  evaluated or recorded;
 * ``V1`` — every verification rule in the plan was checked, every reported
   check status matches the witnessed status, and skipped/unevaluable checks
   cannot be upgraded into successful verification;
-* ``S1`` — the reported status is consistent with the trace (failed or
-  incomplete verification, or a human escalation, cannot be reported as
-  ``completed``);
+* ``S1`` — the reported status is a known status, is the one the trace
+  resolved, and is not ``completed`` after failed or incomplete verification
+  or an escalation;
 * ``O1`` — the produced outputs match the declared output schema.
 
-Two structural, plan-level codes cover inputs the auditor cannot verify:
+Plan-level codes cover a result that does not belong to the supplied program:
 
-* ``P1`` — no plan exists for the goal/stage named in the result;
+* ``P1`` — no plan exists for the goal, stage, or pipeline named in the result;
 * ``P2`` — the plan or result declares a format version this auditor does not
   support, so a conformance verdict would be unreliable (see
-  ``docs/formats.md`` for the versioning policy).
+  ``docs/formats.md`` for the versioning policy);
+* ``P3`` — the trace was produced under a different plan;
+* ``P4`` — a pipeline result does not match the declared pipeline (stages
+  missing or reordered, a stage run after a failure, stage outputs swapped).
 
-Because the auditor needs only the plan (recompiled from source) and the
-result JSON, a third party can verify conformance without trusting the
-runtime, the backend, or the model.
+What this does and does not buy. The auditor needs only the plan (recompiled
+from source) and the result JSON, so anyone can run it. It detects a record
+edited after it was sealed. It does **not** re-run the checks: a recorded
+``pass`` is taken as recorded. Whoever can produce a chain from scratch (any
+author of an unsigned record, or the key holder of a signed one) can produce a
+consistent false record. See ``CLAIMS.md`` and ``evaluation/``.
 """
 
 from __future__ import annotations
@@ -48,7 +60,10 @@ from intentflow.trace import (
     CANONICAL_PHASES,
     GENESIS_HASH,
     Event,
+    derive_trace_id,
     link_hash,
+    plan_digest,
+    result_digest,
 )
 
 #: Plan format versions this auditor can verify. Pre-1.0 the policy is
@@ -59,6 +74,19 @@ SUPPORTED_PLAN_FORMATS = frozenset({PLAN_FORMAT_VERSION})
 #: Result/trace (witness) format versions this auditor can verify. Same
 #: exact-match policy as plans, tracked independently.
 SUPPORTED_TRACE_FORMATS = frozenset({TRACE_FORMAT_VERSION})
+
+#: Statuses a run that started can end in. ``failed_validation`` is absent: such
+#: a run never started, so it has no trace and nothing to audit.
+_AUDITABLE_STATUSES = frozenset(
+    {
+        "completed",
+        "needs_human",
+        "blocked",
+        "failed_verification",
+        "backend_error",
+        "failed",
+    }
+)
 
 #: Statuses for which the run reached verification/uncertainty phases.
 _EXECUTED_STATUSES = ("completed", "needs_human", "blocked", "failed_verification")
@@ -184,7 +212,14 @@ def _check_trace_chain(
             return violations
         prev = event["hash"]
 
-    if chain is not None:
+    if chain is None:
+        if require_signed:
+            # Dropping the whole seal must not be an easier downgrade than
+            # stripping its signature list.
+            violations.append(
+                Violation("T3", "trace has no seal, but a signed witness was required")
+            )
+    else:
         if chain.get("root") != prev:
             violations.append(
                 Violation("T3", "sealed trace root does not match the recomputed chain")
@@ -237,7 +272,7 @@ def verify_trace_stream(lines: "list[str] | str") -> dict[str, Any]:
         if line:
             events.append(json.loads(line))
     violations = _check_trace_integrity(events) + _check_trace_chain(events)
-    complete = any(e.get("event") == Event.RUN_COMPLETED for e in events)
+    complete = bool(events) and events[-1].get("event") == Event.RUN_COMPLETED
     return {
         "events": len(events),
         "complete": complete,
@@ -320,11 +355,98 @@ def _check_evidence_citations(result: dict[str, Any]) -> list[Violation]:
     return []
 
 
+def _check_evidence_coverage(
+    plan: dict[str, Any], trace: list[dict[str, Any]]
+) -> list[Violation]:
+    recorded = {
+        event["detail"].get("source")
+        for event in trace
+        if event["event"] == Event.EVIDENCE_COLLECTED
+    }
+    return [
+        Violation(
+            "E2",
+            f"required evidence {source!r} was neither collected nor recorded "
+            "as unavailable",
+        )
+        for source in plan["evidence_policy"]["required"]
+        if source not in recorded
+    ]
+
+
+def _check_plan_identity(
+    plan: dict[str, Any], trace: list[dict[str, Any]]
+) -> list[Violation]:
+    started = [e for e in trace if e["event"] == Event.RUN_STARTED]
+    if len(started) == 1 and started[0]["detail"].get("plan_digest") == plan_digest(plan):
+        return []
+    return [
+        Violation(
+            "P3",
+            "the trace was not produced under this plan (plan digest missing or "
+            "different); audit it against the program version that ran",
+        )
+    ]
+
+
+def _check_result_binding(
+    plan: dict[str, Any], result: dict[str, Any], trace: list[dict[str, Any]]
+) -> list[Violation]:
+    """The result must be exactly what the terminal trace event committed to.
+
+    The chain and its signatures cover trace events only. This is what extends
+    them to the fields a consumer reads."""
+    terminal = trace[-1] if trace else {"event": None, "detail": {}}
+    if terminal["event"] not in (Event.RUN_COMPLETED, Event.RUN_FAILED):
+        return [
+            Violation(
+                "R1",
+                "the trace has no terminal event, so nothing commits to the "
+                "reported result",
+            )
+        ]
+    violations: list[Violation] = []
+    detail = terminal["detail"]
+    if detail.get("result_digest") != result_digest(result):
+        violations.append(
+            Violation(
+                "R1",
+                "the reported result differs from the one the trace committed to "
+                "(outputs, evidence, status, or another field was changed)",
+            )
+        )
+    status = result.get("status")
+    failed = terminal["event"] == Event.RUN_FAILED
+    witnessed = "failed" if failed else detail.get("status")
+    if status != witnessed:
+        violations.append(
+            Violation(
+                "S1",
+                f"the trace ended as {witnessed!r} but the result reports {status!r}",
+            )
+        )
+    reported_failure = result.get("failure") or {}
+    if any(
+        reported_failure.get(key) != (detail.get(key) if failed else None)
+        for key in ("type", "message", "phase")
+    ):
+        violations.append(
+            Violation("R1", "the reported failure differs from the one in the trace")
+        )
+    expected_id = derive_trace_id(plan, terminal.get("hash", ""))
+    reported_ids = (result.get("trace_id"), result.get("summary", {}).get("trace_id"))
+    if any(trace_id != expected_id for trace_id in reported_ids):
+        violations.append(
+            Violation("R1", "the trace id does not match the plan and trace")
+        )
+    return violations
+
+
 def _check_uncertainty_coverage(
     plan: dict[str, Any], trace: list[dict[str, Any]]
 ) -> list[Violation]:
     evaluated = {
-        event["detail"].get("condition")
+        (event["detail"].get("condition"), event["detail"].get("action"))
         for event in trace
         if event["event"] in (Event.RULE_EVALUATED, Event.RULE_NOT_EVALUABLE)
     }
@@ -335,7 +457,7 @@ def _check_uncertainty_coverage(
             f"{rule['action']['name']}' was never evaluated or recorded",
         )
         for rule in plan["uncertainty_policy"]["rules"]
-        if rule["condition"]["text"] not in evaluated
+        if (rule["condition"]["text"], rule["action"]["name"]) not in evaluated
     ]
 
 
@@ -505,25 +627,36 @@ def audit_result(
             "violations": [{"code": v.code, "message": v.message} for v in version_violations],
         }
     status = result.get("status")
-    if status == "failed_validation":
+    if status not in _AUDITABLE_STATUSES:
+        # Includes "failed_validation": this plan compiled, so a result saying
+        # the program did not is a result for something else.
+        message = (
+            "the result reports 'failed_validation', but the supplied program "
+            "compiles; there is no run here to audit"
+            if status == "failed_validation"
+            else f"unknown run status {status!r}"
+        )
         return {
             "goal": plan["goal"],
-            "conformant": True,
-            "violations": [],
-            "note": "run failed validation before execution; nothing to audit",
+            "conformant": False,
+            "violations": [{"code": "S1", "message": message}],
         }
     trace = result.get("trace", [])
+    chain = result.get("trace_chain")
     violations = (
         _check_trace_integrity(trace)
-        + _check_trace_chain(
-            trace, result.get("trace_chain"), sign_key, keys, verifiers, require_signed
-        )
+        + _check_trace_chain(trace, chain, sign_key, keys, verifiers, require_signed)
+        + _check_plan_identity(plan, trace)
+        + _check_result_binding(plan, result, trace)
         + _check_action_governance(plan, trace)
         + _check_evidence_citations(result)
         + _check_status_consistency(result)
         + _check_output_contract(plan, result)
     )
+    if chain is None and not require_signed:
+        violations.append(Violation("T3", "the trace is not sealed"))
     if status in _EXECUTED_STATUSES:
+        violations += _check_evidence_coverage(plan, trace)
         violations += _check_uncertainty_coverage(plan, trace)
         violations += _check_verification_coverage(plan, result, trace)
     return {
@@ -531,6 +664,66 @@ def audit_result(
         "conformant": not violations,
         "violations": [{"code": v.code, "message": v.message} for v in violations],
     }
+
+
+def _check_pipeline(
+    document: dict[str, Any], result: dict[str, Any]
+) -> list[Violation]:
+    """Check what no single stage can show: that these stages are the declared
+    pipeline, in order, each fed by the one before it."""
+    name = result["pipeline"]
+    declared = next(
+        (p["stages"] for p in document.get("pipelines", []) if p["name"] == name), None
+    )
+    if declared is None:
+        return [Violation("P1", f"no pipeline {name!r} in source")]
+    stages = result.get("stages", [])
+    ran = [stage.get("goal") for stage in stages]
+    if not ran or ran != declared[: len(ran)]:
+        return [Violation("P4", f"stages {ran} are not a prefix of {declared}")]
+    violations: list[Violation] = []
+    statuses = [stage.get("status") for stage in stages]
+    if any(status != "completed" for status in statuses[:-1]):
+        violations.append(
+            Violation("P4", "a stage ran after an earlier stage did not complete")
+        )
+    if statuses[-1] == "completed" and len(ran) < len(declared):
+        violations.append(
+            Violation("P4", f"stages {declared[len(ran):]} are missing from the result")
+        )
+    if result.get("status") != statuses[-1]:
+        violations.append(
+            Violation(
+                "S1",
+                f"the pipeline reports {result.get('status')!r} but its last stage "
+                f"ended as {statuses[-1]!r}",
+            )
+        )
+    produced: dict[str, dict[str, Any]] = {}
+    for stage in stages:
+        for item in stage.get("evidence", []):
+            goal, _, field_name = str(item.get("source")).partition(".")
+            if goal not in produced:
+                continue
+            if item.get("summary") != str(produced[goal].get(field_name)):
+                violations.append(
+                    Violation(
+                        "P4",
+                        f"stage {stage['goal']!r} did not receive the {field_name!r} "
+                        f"that stage {goal!r} reports",
+                    )
+                )
+        produced[stage["goal"]] = stage.get("outputs", {})
+    combined = [
+        {**event, "stage": stage["goal"]}
+        for stage in stages
+        for event in stage.get("trace", [])
+    ]
+    if result.get("trace") != combined:
+        violations.append(
+            Violation("P4", "the combined trace differs from the stage traces")
+        )
+    return violations
 
 
 def audit_document(
@@ -568,9 +761,11 @@ def audit_document(
             reports.append(
                 audit_result(plan, stage, sign_key, keys, verifiers, require_signed)
             )
+        own = _check_pipeline(document, result)
         return {
             "pipeline": result["pipeline"],
-            "conformant": all(r["conformant"] for r in reports),
+            "conformant": not own and all(r["conformant"] for r in reports),
+            "violations": [{"code": v.code, "message": v.message} for v in own],
             "stages": reports,
         }
     plan = plans.get(result.get("goal"))

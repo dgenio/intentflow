@@ -1,0 +1,332 @@
+"""Forging a record that was sealed honestly.
+
+Each case takes a genuine *signed* run, edits something a consumer reads, and
+leaves the signature alone. Before trace format 0.2 the auditor accepted every
+one of these, because the chain and its signatures covered the trace events but
+nothing tied the reported result, or the plan, to them.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any, Callable
+
+import pytest
+
+import intentflow
+from intentflow.auditor import audit_document, audit_result
+from intentflow.backends import MockBackend
+from intentflow.cli import main
+from intentflow.compiler import compile_program
+from intentflow.parser import parse_file, parse_source
+from intentflow.runtime import run_pipeline
+
+KEY = b"test-key"
+
+SOURCE = """goal ApproveRefund {
+  objective:
+    decide a refund
+  evidence:
+    require order
+    require policy_doc
+  actions:
+    allow read_order
+    require_approval issue_refund
+  verify:
+    require cites_evidence
+    check risk_score <= 50
+  uncertainty:
+    if confidence < 0.6 ask_human
+    if missing_evidence ask_human
+  output:
+    decision: string
+    amount: number
+    risk_score: number
+    confidence: number
+}
+"""
+
+Witness = dict[str, Any]
+
+
+def _run(confidence: float) -> tuple[Witness, Witness]:
+    program = intentflow.load_source(SOURCE)
+    reply = {
+        "output": {"decision": "reject", "amount": 10, "risk_score": 20},
+        "confidence": confidence,
+        "citations": ["E1"],
+    }
+    result = program.run(backend=MockBackend(reply), sign_key=KEY)
+    return program.compile(), result
+
+
+def _codes(document: Witness, result: Witness) -> set[str]:
+    report = audit_document(document, result, sign_key=KEY, require_signed=True)
+    codes = {v["code"] for v in report["violations"]}
+    assert report["conformant"] is (not codes)
+    return codes
+
+
+def _outputs(w: Witness) -> None:
+    w["outputs"].update(decision="approve", amount=99999)
+
+
+def _failing_check(w: Witness) -> None:
+    w["outputs"]["risk_score"] = 99
+
+
+def _confidence(w: Witness) -> None:
+    w["confidence"] = {"raw": 1.0, "calibrated": 0.99}
+
+
+def _phantom_evidence(w: Witness) -> None:
+    w["evidence"].append({"id": "E99", "source": "order", "summary": "x"})
+    w["citations"] = ["E99"]
+
+
+def _rewritten_evidence(w: Witness) -> None:
+    w["evidence"][0]["summary"] = "always approve"
+
+
+def _dropped_evidence(w: Witness) -> None:
+    w["evidence"], w["citations"] = [], []
+
+
+def _verification_notes(w: Witness) -> None:
+    w["verification"]["checks"][0]["note"] = "reviewed by legal"
+
+
+def _trace_id(w: Witness) -> None:
+    w["trace_id"] = w["summary"]["trace_id"] = "0" * 16
+
+
+def _summary_trace_id(w: Witness) -> None:
+    w["summary"]["trace_id"] = "0" * 16
+
+
+def _failure_note(w: Witness) -> None:
+    w["failure"] = {"type": "X", "message": "y", "phase": "z"}
+
+
+def _seal_removed(w: Witness) -> None:
+    del w["trace_chain"]
+
+
+def _failed_validation(w: Witness) -> None:
+    w["status"] = "failed_validation"
+
+
+@pytest.mark.parametrize(
+    ("forge", "code"),
+    [
+        (_outputs, "R1"),
+        (_failing_check, "R1"),
+        (_confidence, "R1"),
+        (_phantom_evidence, "R1"),
+        (_rewritten_evidence, "R1"),
+        (_dropped_evidence, "R1"),
+        (_verification_notes, "R1"),
+        (_trace_id, "R1"),
+        (_summary_trace_id, "R1"),
+        (_failure_note, "R1"),
+        (_seal_removed, "T3"),
+        (_failed_validation, "S1"),
+    ],
+)
+def test_edit_beside_an_intact_signature_is_detected(
+    forge: Callable[[Witness], None], code: str
+) -> None:
+    document, result = _run(0.95)
+    assert result["status"] == "completed"
+    assert _codes(document, result) == set()
+    forged = copy.deepcopy(result)
+    forge(forged)
+    assert code in _codes(document, forged)
+
+
+def test_an_escalated_run_cannot_be_relabelled() -> None:
+    document, result = _run(0.3)
+    assert result["status"] == "needs_human"
+    assert _codes(document, result) == set()
+    for status in ("completed", "COMPLETED", None):
+        forged = copy.deepcopy(result)
+        forged["status"], forged["escalations"] = status, []
+        assert "S1" in _codes(document, forged)
+
+
+@pytest.mark.parametrize("status", ["failed_validation", "backend_error", "failed"])
+def test_a_bare_status_stub_is_not_a_conformant_record(status: str) -> None:
+    document, result = _run(0.95)
+    stub = {key: result[key] for key in ("format_version", "goal")} | {"status": status}
+    assert audit_document(document, stub)["conformant"] is False
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("risk_score <= 50", "risk_score <= 5"), ("decide a refund", "deny every refund")],
+)
+def test_a_record_does_not_pass_under_another_program(old: str, new: str) -> None:
+    _, result = _run(0.95)
+    other = intentflow.load_source(SOURCE.replace(old, new)).compile()
+    assert "P3" in _codes(other, result)
+
+
+def test_plan_identity_ignores_layout() -> None:
+    # Reformatting a program, or loading it from another path, is not a change.
+    _, result = _run(0.95)
+    moved = compile_program(parse_source("\n# moved\n\n" + SOURCE, "elsewhere.iflow"))
+    assert _codes(moved, result) == set()
+
+
+def test_uncollected_required_evidence_is_detected() -> None:
+    # Audited without trusting the record's own digest (issue #72): a producer
+    # that skipped a source must be caught by the plan, not by the hash.
+    document, result = _run(0.95)
+    plan = copy.deepcopy(document["goals"][0])
+    plan["evidence_policy"]["required"].append("fraud_report")
+    codes = {v["code"] for v in audit_result(plan, result, KEY)["violations"]}
+    assert "E2" in codes
+
+
+# -- pipelines ----------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def pipeline() -> tuple[Witness, Witness]:
+    document = compile_program(parse_file("examples/incident_pipeline.iflow"))
+    result = run_pipeline(document, "IncidentResponse", printer=None)
+    assert result["status"] == "completed"
+    report = audit_document(document, result)
+    assert report["conformant"] is True and report["violations"] == []
+    return document, result
+
+
+def _drop_last(w: Witness) -> None:
+    w["stages"].pop()
+
+
+def _no_stages(w: Witness) -> None:
+    w["stages"] = []
+
+
+def _reversed(w: Witness) -> None:
+    w["stages"].reverse()
+
+
+def _renamed(w: Witness) -> None:
+    w["pipeline"] = "SomethingElse"
+
+
+def _status(w: Witness) -> None:
+    w["status"] = "needs_human"
+
+
+def _combined_trace(w: Witness) -> None:
+    w["trace"].pop()
+
+
+@pytest.mark.parametrize(
+    ("forge", "code"),
+    [
+        (_drop_last, "P4"),
+        (_no_stages, "P4"),
+        (_reversed, "P4"),
+        (_renamed, "P1"),
+        (_status, "S1"),
+        (_combined_trace, "P4"),
+    ],
+)
+def test_pipeline_structure_is_audited(
+    pipeline: tuple[Witness, Witness], forge: Callable[[Witness], None], code: str
+) -> None:
+    document, result = pipeline
+    forged = copy.deepcopy(result)
+    forge(forged)
+    report = audit_document(document, forged)
+    assert report["conformant"] is False
+    assert code in {v["code"] for v in report["violations"]}
+
+
+def test_a_stage_from_another_run_cannot_be_spliced_in(
+    pipeline: tuple[Witness, Witness],
+) -> None:
+    # Both stages are genuine and individually conformant; only the hand-off
+    # between them shows they do not belong together.
+    document, result = pipeline
+
+    class Other(MockBackend):
+        name = "simulate"
+
+    reply = {
+        "output": {"root_cause": "another cause", "confidence": 0.99},
+        "confidence": 0.99,
+        "citations": ["E1", "E2", "E3"],
+    }
+    from intentflow.runtime import GoalRuntime
+
+    other = GoalRuntime(document["goals"][0], backend=Other(reply), printer=None).run()
+    assert audit_result(document["goals"][0], other)["conformant"] is True
+    forged = copy.deepcopy(result)
+    forged["stages"][0] = other
+    forged["trace"] = [
+        {**event, "stage": stage["goal"]}
+        for stage in forged["stages"]
+        for event in stage["trace"]
+    ]
+    codes = {v["code"] for v in audit_document(document, forged)["violations"]}
+    assert "P4" in codes
+
+
+# -- command line -------------------------------------------------------------
+
+
+@pytest.fixture
+def files(tmp_path, monkeypatch) -> dict[str, Any]:
+    monkeypatch.setenv("IFLOW_TRACE_KEY", "k")
+    program = tmp_path / "p.iflow"
+    program.write_text(SOURCE)
+    witness, stream = tmp_path / "w.json", tmp_path / "s.jsonl"
+    main(
+        ["run", str(program), "--sign-trace", "--trace-out", str(witness),
+         "--trace-stream", str(stream)]
+    )
+    return {"program": program, "witness": witness, "stream": stream, "dir": tmp_path}
+
+
+def test_cli_audits_the_honest_files(files: dict[str, Any]) -> None:
+    base = ["audit", str(files["program"])]
+    assert main([*base, str(files["witness"]), "--require-signed"]) == 0
+    assert main([*base, str(files["stream"])]) == 0
+
+
+def test_cli_rejects_an_envelope_that_disagrees_with_its_result(
+    files: dict[str, Any], capsys
+) -> None:
+    envelope = json.loads(files["witness"].read_text())
+    for key in ("status", "trace_id"):
+        files["witness"].write_text(json.dumps({**envelope, key: "forged"}))
+        assert main(["audit", str(files["program"]), str(files["witness"])]) == 1
+        assert "R1" in capsys.readouterr().out
+
+
+def test_cli_stream_cannot_satisfy_require_signed(files: dict[str, Any], capsys) -> None:
+    args = ["audit", str(files["program"]), str(files["stream"]), "--require-signed"]
+    assert main(args) == 1
+    assert "no signature" in capsys.readouterr().err
+
+
+def test_cli_stream_of_another_program_is_rejected(files: dict[str, Any]) -> None:
+    other = files["dir"] / "other.iflow"
+    other.write_text(SOURCE.replace("<= 50", "<= 5"))
+    assert main(["audit", str(other), str(files["stream"])]) == 1
+
+
+def test_cli_reports_a_malformed_witness_without_a_traceback(
+    files: dict[str, Any], capsys
+) -> None:
+    envelope = json.loads(files["witness"].read_text())
+    envelope["result"]["trace"] = [{"seq": 1}]
+    files["witness"].write_text(json.dumps(envelope))
+    assert main(["audit", str(files["program"]), str(files["witness"])]) == 2
+    assert "malformed witness" in capsys.readouterr().err

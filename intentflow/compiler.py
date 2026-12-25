@@ -78,6 +78,11 @@ _OUTPUT_FIELD_RE = re.compile(
 _BARE_OUTPUT_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)$")
 #: Whole-word citation verbs, so "explicit"/"implicit"/"solicit" do not match.
 _CITE_RE = re.compile(r"\bcit(?:e|es|ed|ing|ation|ations)\b")
+#: Rules that forbid something. A phrase or citation check can only confirm
+#: presence, so it would pass exactly when such a rule is violated.
+_NEGATED_RE = re.compile(r"\b(?:not|no|never|without|avoid|cannot|don't)\b")
+#: Signs that a condition was meant as a comparison, not a signal name.
+_COMPARISON_RE = re.compile(r"[<>=!%]|\b(?:and|or|not)\b")
 #: ``key value`` metadata statement in a ``meta:`` section.
 _META_RE = re.compile(r"^([a-z_]+)\s+(.+)$")
 
@@ -202,6 +207,8 @@ def classify_verification(description: str) -> dict[str, Any]:
             "value": float(value),
             "mode": "machine",
         }
+    if _NEGATED_RE.search(text):
+        return {"kind": "judged", "mode": "judged"}
     if _CITE_RE.search(text):  # cite / cites / cited / citation(s)
         return {"kind": "cites_evidence", "mode": "machine"}
     require_match = _REQUIRE_RE.match(text)
@@ -251,6 +258,14 @@ def extract_uncertainty(goal: Goal, source_name: str = "<string>") -> list[Uncer
                 )
             condition_text, action = match.groups()
             condition_text = condition_text.strip()
+            if _COMPARISON_RE.search(condition_text):
+                raise CompileError(
+                    f"unsupported condition {condition_text!r}; a comparison must "
+                    "be exactly '<metric> <op> <non-negative number>' (no field-to-"
+                    "field comparison, 'and'/'or', sign, or unit)",
+                    stmt.line,
+                    source_name,
+                )
             signal = condition_text.split()[0]
             condition = UncertaintyCondition(
                 kind="signal", text=condition_text, signal=signal
@@ -536,7 +551,11 @@ def build_risk_profile(
     high_risk_allowed = [
         a for a in actions.allowed if registry.spec_for(a).risk == "high"
     ]
-    has_rollback = any("rollback" in r.description.lower() for r in verification)
+    has_rollback = any(
+        "rollback" in r.description.lower()
+        and not _NEGATED_RE.search(r.description.lower())
+        for r in verification
+    )
     has_human_path = any(
         r.action.name in ("ask_human", "escalate", "block_action") for r in uncertainty
     )
