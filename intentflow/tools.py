@@ -206,6 +206,12 @@ class ActionGate:
             )
         self._trace.record("actions", Event.TOOL_INVOKED, {"action": action, "args": list(args)})
         result = handler(*args)
+        if not isinstance(result, str):
+            # Evidence is text: that is what the model is shown and what
+            # content_digest covers. Anything else would go in undigested.
+            raise ToolError(
+                f"handler for {action!r} must return str, got {type(result).__name__}"
+            )
         self._trace.record(
             "actions",
             Event.TOOL_COMPLETED,

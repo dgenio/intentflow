@@ -355,6 +355,14 @@ def cmd_run(args: argparse.Namespace) -> int:
             "text, not real data",
             file=sys.stderr,
         )
+    warnings = [d for d in analyze_program(program) if d.severity == "warning"]
+    if warnings:
+        print(
+            f"note: {len(warnings)} analyzer warning(s) "
+            f"({', '.join(sorted({d.code for d in warnings}))}); "
+            f"see 'intentflow validate {args.file}'",
+            file=sys.stderr,
+        )
 
     # An opt-in JSONL sink streams each event to disk as it is recorded, so a
     # hard crash still leaves a chain-verifiable prefix. Opened here and closed
@@ -740,7 +748,7 @@ def _audit_stream(path: str, program_digests: set[str], require_signed: bool) ->
     else:
         print(
             f"STREAM: VALID PREFIX — {report['events']} event(s) verified, "
-            "run incomplete (no run_completed event)"
+            "run incomplete (no terminal event)"
         )
     return 0
 

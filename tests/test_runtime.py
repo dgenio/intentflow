@@ -356,7 +356,6 @@ def test_trace_id_matches_plan_digest_and_chain_root(triage_result: dict) -> Non
     assert triage_result["trace_id"] == expected
 
 
-
 def test_trace_id_changes_when_the_trace_changes() -> None:
     # A different program produces a different trace root, hence a different id.
     a = _run(TRIAGE)

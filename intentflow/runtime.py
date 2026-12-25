@@ -600,16 +600,18 @@ class GoalRuntime:
             )
             self._say(f"  dropped citations to uncollected evidence: {dropped}")
 
-        # Confidence: clamp, then calibrate before any rule fires.
+        # Confidence: calibrate before any rule fires. A value outside [0, 1] is
+        # not clamped: "30" is more likely 30% than certainty, so it counts as
+        # unreported and any safety rule over it fails closed.
         reported = payload.get("confidence")
         try:
             raw_conf = None if isinstance(reported, bool) else float(reported)
         except (TypeError, ValueError):
             raw_conf = None
-        if raw_conf is not None and not math.isfinite(raw_conf):
+        if raw_conf is not None and not 0.0 <= raw_conf <= 1.0:
             raw_conf = None
         if raw_conf is not None:
-            self.raw_confidence = min(1.0, max(0.0, raw_conf))
+            self.raw_confidence = raw_conf
             self.confidence = calibrate(self.raw_confidence, self.plan["calibration"])
             self._say(
                 f"  confidence: raw={self.raw_confidence:.2f} "
