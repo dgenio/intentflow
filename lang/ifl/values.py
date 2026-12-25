@@ -12,7 +12,9 @@ the row's id.
 from __future__ import annotations
 
 import itertools
+import json
 import re
+from contextlib import suppress
 from functools import lru_cache
 from typing import Any, Callable, Iterator
 
@@ -115,10 +117,23 @@ def shape(name: str, fields: Any, variant: bool = False) -> type:
     names = list(fields)
     getters = {f: property(lambda self, i=i: self[i]) for i, f in enumerate(names)}
 
-    def new(cls: type, *values: Any, **named: Any) -> Any:
+    def new(cls: type, /, *values: Any, **named: Any) -> Any:
         return tuple.__new__(cls, values or [named[f] for f in names])
 
-    return type(name, (tuple,), {"__slots__": (), "__new__": new, **getters, " names": names, " variant": variant})
+    def same(self: Any, other: Any) -> bool:
+        return isinstance(other, tuple) and type(other).__name__ == name and tuple.__eq__(self, other)
+
+    # circle(3) is not square(3); the static types keep everything else apart
+    compared = {
+        "__eq__": same,
+        "__ne__": lambda self, other: not same(self, other),
+        "__hash__": lambda self: hash((name, *self)),
+    }
+    return type(
+        name,
+        (tuple,),
+        {"__slots__": (), "__new__": new, **(compared if variant else {}), **getters, " names": names, " variant": variant},
+    )
 
 
 def variant(value: Any) -> str:
@@ -128,7 +143,8 @@ def variant(value: Any) -> str:
 def encode(value: Any) -> Any:
     """Runtime value to JSON. A variant with fields becomes {"name": {...}}."""
     if isinstance(value, dict):
-        return {str(encode(k)): encode(v) for k, v in value.items()}
+        keys = ((k if isinstance(k, str) else json.dumps(encode(k)), v) for k, v in value.items())
+        return {k: encode(v) for k, v in keys}
     if hasattr(value, " names"):
         fields = {k: encode(v) for k, v in zip(getattr(value, " names"), value)}
         return {type(value).__name__: fields} if getattr(value, " variant") else fields
@@ -155,8 +171,7 @@ class Schema:
         if kind == "list" and isinstance(data, (list, tuple)):
             return tuple(self.decode(node[1], v) for v in data)
         if kind == "map" and isinstance(data, dict):
-            number = node[1] == ("int",)
-            return Map((self.decode(node[1], int(k) if number else k), self.decode(node[2], v)) for k, v in data.items())
+            return Map((self._key(node[1], k), self.decode(node[2], v)) for k, v in data.items())
         if kind == "named" and node[1] in self.records and isinstance(data, dict):
             return self._fields(node[1], self.records[node[1]], data)
         if kind == "named" and node[1] in self.enums:
@@ -171,6 +186,14 @@ class Schema:
         if (kind in ("text", "ref") and isinstance(data, str)) or (kind == "bool" and isinstance(data, bool)):
             return data
         raise ValueError(f"{data!r} is not {show_type(node)}")
+
+    def _key(self, type_: Type, data: Any) -> Any:
+        """A map key. JSON has only texts there, so `encode` writes any other value as JSON in a text."""
+        plain = type_[0] in ("text", "ref", "opt") or (type_[0] == "named" and str(data).isidentifier())
+        if isinstance(data, str) and not plain:
+            with suppress(ValueError):  # then it does not fit, and `decode` says so
+                data = json.loads(data)
+        return self.decode(type_, data)
 
     def decode_all(self, params: dict[str, str], data: dict[str, Any]) -> dict[str, Any]:
         return {k: self.decode(params[k], v) for k, v in data.items()}

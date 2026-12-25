@@ -132,9 +132,229 @@ def test_assignments_in_nested_blocks_reach_the_outer_variable():
     assert run(source, "f", xs=[1, 2, -5, 3]) == 8
 
 
+def test_a_let_stays_fixed_after_a_var_of_the_same_name():
+    source = "fn f(xs: [int]) -> int {\n if true { var x = 1 }\n %s\n return 0 }"
+    assert "x cannot change" in problems(source % "let x = 1\n x = 2")
+    assert "x cannot change" in problems(source % "for x in xs { x = 2 }")
+    assert "x cannot change" in problems(source % "match xs[0] { some(x) { x = 2 } none { } }")
+
+
 def test_contracts_and_division_by_zero_stop_a_call():
     assert run("fn f(a: int) -> int ensures result > a { return a * 2 }", "f", a=0) == "Violation ensures of f"
     assert run("fn f(a: int) -> int { return 1 / a }", "f", a=0) == "ZeroDivisionError"
+
+
+SHAPES = """
+enum Shape { circle(r: int), square(side: int), tilted(side: int, angle: int), empty }
+enum Size { small, large }
+"""
+
+
+def test_variants_with_the_same_content_are_different():
+    source = SHAPES + """
+    fn f() -> [bool] {
+      let m = {circle(3): 1, square(3): 2}
+      let xs = distinct([circle(3), square(3), circle(3)])
+      return [circle(3) == square(3), circle(3) != square(3), circle(3) == circle(3), square(3) in [circle(3)],
+        len(xs) == 2, len(m) == 2, (m[square(3)] ?? 0) == 2, [some_shape(1)] == [some_shape(1)]]
+    }
+    fn some_shape(n: int) -> Shape { return if n > 0 then square(n) else empty }"""
+    assert run(source, "f") == [False, True, True, False, True, True, True, True]
+
+
+@pytest.mark.parametrize(
+    ("expr", "expected"),
+    [
+        ("slice(5, 0, 1)", "slice needs a list or text, not int"),
+        ("slice({1: 2}, 0, 1)", "slice needs a list or text, not {int: int}"),
+        ("slice(find(x in [[1]] where true), 0, 1)", "it may be none"),
+        ("str([1, 2])", "str needs an int, text, bool, reference or plain enum, not [int]"),
+        ("str(none)", "str needs"),
+        ("str(circle(1))", "str needs"),
+        ("str([1][0])", "it may be none"),
+    ],
+)
+def test_builtins_refuse_what_they_cannot_work_with(expr, expected):
+    assert expected in problems(SHAPES + f"fn f() -> bool {{\n let x = {expr}\n return true\n}}")
+
+
+def test_str_of_plain_values():
+    source = SHAPES + 'fn big() -> Size { return large }\nfn f() -> text { return str(-1) + str(true) + str("a") + str(big()) }'
+    assert run(source, "f") == "-1truealarge"
+
+
+def test_values_are_computed_in_the_order_they_are_written():
+    source = """
+    record R { a: int, b: int }
+    table T { a: int, b: int }
+    effect E(a: int, b: int) -> ok
+    fn one() -> int { fail one }
+    fn two() -> int { fail two }
+    internal operation sub(a: int, b: int) -> int { return a - b }
+    fn f() -> R { return R { b: one(), a: two() } }
+    fn g() -> R { return R { b: 1, a: 2 } }
+    operation insert_() { let t = insert T { b: one(), a: two() } }
+    operation call_() { call sub(b: one(), a: two()) }
+    operation perform_() can E { perform E(b: one(), a: two()) { ok { } unknown { } } }
+    operation call2() -> int { return call sub(b: 1, a: 3) }"""
+    for name in ("f", "insert_", "call_", "perform_"):
+        assert run(source, name) == "Fail one", name
+    assert run(source, "g") == {"a": 2, "b": 1}
+    assert run(source, "call2") == 2
+
+
+@pytest.mark.parametrize(
+    ("expr", "expected"),
+    [
+        ("any(x in [1, 0] where 1 / x == 1)", True),
+        ("(find(x in [1, 0] where 1 / x == 1) ?? 5) == 1", True),
+        ("all(x in [2, 0]: 1 / x == 1)", False),
+        ("count(x in [1, 0] where 1 / x == 1) == 1", "ZeroDivisionError"),
+    ],
+)
+def test_searching_a_list_stops_at_the_first_answer(expr, expected):
+    assert value(expr, "bool") == expected
+
+
+@pytest.mark.parametrize(
+    ("type_", "expr", "data"),
+    [
+        ("{bool: int}", "{true: 1, false: 2}", {"true": 1, "false": 2}),
+        ("{int: int}", "{-1: 1}", {"-1": 1}),
+        ("{text: int}", '{"true": 1, "1": 2}', {"true": 1, "1": 2}),
+        ("{Shape: int}", "{circle(3): 1, empty: 2}", {'{"circle": {"r": 3}}': 1, "empty": 2}),
+        ("{[int]: int}", "{[1, 2]: 1}", {"[1, 2]": 1}),
+    ],
+)
+def test_maps_can_be_read_back_from_json(type_, expr, data):
+    source = SHAPES + f"fn f() -> {type_} {{ return {expr} }}\nfn same(m: {type_}) -> bool {{ return m == {expr} }}"
+    assert run(source, "f") == data
+    assert run(source, "same", m=data) is True
+
+
+def test_a_map_key_of_the_wrong_type_is_refused():
+    with pytest.raises(ValueError, match="'x' is not int"):
+        run("fn f(m: {int: int}) -> int { return len(m) }", "f", m={"x": 1})
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("fn f(a: int, a: text) -> int { return 1 }", "a is given twice"),
+        ("record R { a: int, a: text }", "a is given twice"),
+        ("enum E { a, b, a }", "a is given twice"),
+        ("fn f() -> R { return R { a: 1, a: 2 } }", "a is given twice"),
+        ("operation f() { insert T { a: 1, a: 2 } }", "a is given twice"),
+        ("operation f() { call g(a: 1, a: 2) }", "a is given twice"),
+        ('fn f() -> {text: int} { return {"a": 1, "b": 2, "a": 3} }', '"a" is given twice'),
+        ("fn f() -> {int: int} { return {-1: 1, -1: 2} }", "-1 is given twice"),
+        ("fn f() -> [int] { return [1 2] }", "expected ',' or ']', found '2'"),
+        ("fn f() -> int { return max(1 2) }", "expected 'for', found '2'"),
+        ("fn f() -> int { return g(1 2) }", "expected ',' or ')', found '2'"),
+        ("fn f() -> R { return R { a: 1 b: 2 } }", "expected ',' or '}', found 'b'"),
+        ("fn f() -> {int: int} { return {1: 1 2: 2} }", "expected ',' or '}', found '2'"),
+    ],
+)
+def test_duplicates_and_missing_commas_are_syntax_errors(source, expected):
+    with pytest.raises(SyntaxProblem) as info:
+        parse_program(source)
+    assert expected in str(info.value)
+
+
+def test_keys_that_may_be_equal_are_no_duplicates():
+    assert run("fn f(a: int, b: int) -> {int: int} { return {a: 1, b: 2, a + 1: 3, a + 1: 4} }", "f", a=1, b=1) == {"1": 2, "2": 4}
+
+
+def test_comments_inside_brackets():
+    source = """
+    record R { a: int, b: int }
+    fn g(
+      a: int, # the first
+      # and the second
+      b: int # last
+    ) -> int { return a - b }
+    fn f(a: int) -> [int] {
+      let r = R { a: 1, # one
+        # two
+        b: 2 # three
+      }
+      let m = {"x": 1 # one
+        "y": 2, # two
+      }
+      return [ # start
+        (a # first
+          + 1), # second
+        g(1, # third (
+          2 # fourth
+        ) # fifth
+        , r.b, len(m), [5][ # sixth
+          0 # seventh
+        ] ?? 0
+        # end
+      ] # out
+    }"""
+    assert run(source, "f", a=1) == [2, -1, 2, 2, 5]
+    assert "# " not in print_program(parse_program(source))
+
+
+def test_else_in_match_covers_the_rest():
+    source = SHAPES + """
+    fn round(s: Shape) -> int { match s { circle(r) { return r } else { return 0 } } }
+    fn any_(s: Shape) -> int {
+      var n = 1
+      match s { else { n = 2 } }
+      return n
+    }
+    fn first(xs: [int]) -> int { match xs[0] { some(x) { return x } else { return -1 } } }
+    fn missing(xs: [int]) -> int { match xs[0] { none { return -1 } else { return 1 } } }"""
+    assert [run(source, "round", s=s) for s in ({"circle": {"r": 3}}, {"square": {"side": 4}}, "empty")] == [3, 0, 0]
+    assert [run(source, "any_", s=s) for s in ({"tilted": {"side": 4, "angle": 1}}, "empty")] == [2, 2]
+    assert [run(source, "first", xs=xs) for xs in ([7], [])] == [7, -1]
+    assert [run(source, "missing", xs=xs) for xs in ([7], [])] == [1, -1]
+    program = parse_program(source)
+    assert "    else {\n      return 0\n    }" in print_program(program)
+    assert strip(parse_program(print_program(program))) == strip(program)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("match small() { small { } large { } else { } }", "`else` can never run"),
+        ("match [1][0] { some(x) { } none { } else { } }", "`else` can never run"),
+        ("match small() { smal { } else { } }", "did you mean 'small'?"),
+        ("match small() { else { return 1 } small { } }", "`else` must be the last case"),
+        ("match small() { else(x) { } }", "expected '{', found '('"),
+        ("perform E() { ok { } else { } }", "write out every outcome, and `unknown`"),
+    ],
+)
+def test_else_where_it_does_not_belong(body, expected):
+    source = SHAPES + f"effect E() -> ok\nfn small() -> Size {{ return large }}\noperation f() -> int can E {{\n {body}\n return 0\n}}"
+    with pytest.raises((SyntaxProblem, ProgramError)) as info:
+        compile_program(parse_program(source))
+    assert expected in str(info.value)
+
+
+def test_return_insert_and_return_call():
+    source = """
+    table T { n: int }
+    operation new(n: int) -> ref T {
+      if n > 5 {
+        return insert T { n: 5 }
+      }
+      # the usual way
+      return insert T { n: n }
+    }
+    operation next(result: int) -> int {
+      let result2 = result + 1
+      return call same(n: result2)
+    }
+    internal operation same(n: int) -> int ensures result == n { return n }"""
+    assert run(source, "new", n=9) == "T-1"
+    assert run(source, "next", result=3) == 4
+    text = print_program(parse_program(source))
+    assert "  # the usual way\n  let result = insert T { n: n }\n  return result\n" in text
+    assert "  let result3 = call same(n: result2)\n  return result3\n" in text
+    assert strip(parse_program(text)) == strip(parse_program(source))
 
 
 SHOP = """
@@ -350,16 +570,18 @@ def test_python_words_as_field_and_parameter_names():
     source = """
     record R { from: int, class: text, count2: int, index: int }
     enum V { x(from: int, index: int), y }
-    table T { from: int, class: text, id: int, items: int }
-    effect move(from: int, class: text) -> ok
+    table T { from: int, class: text, id: int, items: int, self: int = 0 }
+    effect move(from: int, class: text, self: int) -> ok
     fn f(from: int) -> int {
       let r = R { from: from, class: "c", count2: 1, index: 7 }
       match x(r.from, r.index) { x(a, b) { return a + b + r.index } y { return 0 } }
     }
     operation o(class: text) -> int can move {
       let t = insert T { from: 1, class: class, id: 3, items: 4 }
-      perform move(from: t.from, class: t.class) { ok { } unknown { } }
+      perform move(from: t.from, class: t.class, self: t.self) { ok { } unknown { } }
       return t.id + t.items + count(c in move where c.from == 1 and c.class == class)
-    }"""
+    }
+    fn g(world: int, self: int) -> int { return world - self }"""
+    assert run(source, "g", world=3, self=1) == 2
     assert run(source, "f", **{"from": 3}) == 17
     assert run(source, "o", ["ok"], **{"class": "k"}) == 8

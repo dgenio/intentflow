@@ -65,6 +65,15 @@ class Undecided(BaseException):
         return f"stops at the open decision ?{self.name}" + (f" with {_args(self.known)}" if self.known else "")
 
 
+def explain(exc: BaseException) -> str:
+    """An error in a program on one line, in the language's terms where it has any."""
+    if isinstance(exc, ZeroDivisionError):
+        return "division by zero"
+    if isinstance(exc, Violation):
+        return f"violated {exc.name} {exc.detail}".rstrip()
+    return str(exc) if isinstance(exc, (IndexError, ValueError, Exhausted, AssertionError)) else f"{type(exc).__name__}: {exc}"
+
+
 class Open(str):
     """A test result that is neither a pass nor a failure: a hole was reached."""
 
@@ -134,7 +143,7 @@ class World:
         if id not in self.state["t"][table]:
             raise Fail("not_found")
 
-    def insert(self, table: str, **values: Any) -> str:
+    def insert(self, table: str, /, **values: Any) -> str:
         schema = self.app.tables[table]
         if unknown := set(values) - set(schema):
             raise TypeError(f"{table} has no field {sorted(unknown)}")
@@ -162,7 +171,7 @@ class World:
     def applied(self, effect: str) -> tuple[dict[str, Any], ...]:
         return tuple(self.state["l"][effect])
 
-    def perform(self, effect: str, **args: Any) -> str:
+    def perform(self, effect: str, /, **args: Any) -> str:
         params, _ = self.app.effects[effect]
         if set(args) != set(params):
             raise TypeError(f"{effect} takes {sorted(params)}, got {sorted(args)}")
@@ -248,10 +257,8 @@ def run_scenario(app: App, scenario: dict[str, Any], check: bool = False) -> str
                 outcome = "crashed"
             except Undecided as exc:
                 return Open(f"{where}: {exc.text()}")
-            except Violation as exc:
-                return f"{where}: violated {exc.name} {exc.detail}".rstrip()
-            except Exception as exc:  # noqa: BLE001 - reported, not swallowed
-                return f"{where}: {type(exc).__name__}: {exc}"
+            except (Violation, Exception) as exc:  # noqa: BLE001 - reported, not swallowed
+                return f"{where}: {explain(exc)}"
             if env.used < len(env.outcomes):
                 return f"{where}: performed {env.used} effect(s), expected {len(env.outcomes)}"
             if "fails" in step and (outcome, got) != ("failed", step["fails"]):
@@ -451,7 +458,7 @@ def explore(
                 except Violation as exc:
                     broken = exc
                 except Exception as exc:  # noqa: BLE001
-                    broken = Violation("internal error", f"{type(exc).__name__}: {exc}")
+                    broken = Violation("internal error", explain(exc))
                 inner = f": {'; '.join(search.log)}" if search.log else ""
                 line = f"{op}({_args(args)}){inner}{end}"
                 if broken:
@@ -493,7 +500,7 @@ def explore_functions(
             except (Fail, Undecided):
                 pass
             except (Violation, Exception) as exc:  # noqa: BLE001
-                detail = exc.detail if isinstance(exc, Violation) else f"{type(exc).__name__}: {exc}"
+                detail = exc.detail if isinstance(exc, Violation) else explain(exc)
                 what = exc.name if isinstance(exc, Violation) else "internal error"
                 return Report(0, counts[name], True, what, detail, [f"{name}({_args(args)})"]), counts
     return None, counts

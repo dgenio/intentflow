@@ -1,0 +1,56 @@
+# IFL: an experimental language for programs that AI agents write and maintain
+
+This directory asks one question: **do coding agents change programs more correctly, or more cheaply, in a language made
+for them than in Python with equal tools and checks?**
+
+So far the answer is **no**. In a preregistered comparison of 98 runs, the language was no better than Python with the same
+rules and explorer, and with a smaller model it was worse. See
+[experiments/maintenance/RESULTS.md](experiments/maintenance/RESULTS.md). The language runs, but it is a research
+prototype. Do not build on it.
+
+It is separate from IntentFlow v0 and shares no code with it ([ADR 0003](../docs/adr/0003-ai-native-language-track.md)).
+
+## What it is
+
+A small, general-purpose, typed language. Programs run without a model. What is less usual:
+
+- **The program is a graph** with stable ids, changed through typed edits that are applied whole or not at all. Text is a
+  view of it.
+- **Effects can get lost.** Every action on the outside world may end as `unknown`, and the program must say what then.
+- **Rules are explored.** `check` tries every short sequence of calls, with lost answers, crashes and other operations in
+  between, and shows the shortest one that breaks a rule. This is testing within bounds, not proof.
+- **Unfinished programs run.** `?name` marks an open decision. Evaluation goes as far as it can and reports what is missing.
+- **A change can promise something**: "for equal weights the result is as before". A broken promise comes with a
+  counterexample, and refused changes are kept.
+- **Changes can be named and reused.** An idiom is a program that reads another program as tables and emits edits. It is
+  checked each time it is applied and pinned to its version.
+
+[SPEC.md](SPEC.md) defines it. [ifl/guide.md](ifl/guide.md) is the one page that agents get.
+
+## Look at it in five minutes
+
+Python 3.10 or later, no installation, no network, no model:
+
+```
+cd lang
+python3 demo.py                          # a payment ledger, changed and broken on purpose
+python3 examples/allocation/make.py      # an unfinished program, a refused change, its repair
+```
+
+[EVALUATE.md](EVALUATE.md) is a guided tour for someone who wants to find out what is wrong with it.
+
+## What is where
+
+| | |
+|---|---|
+| `ifl/` | the language: parser, checker, two execution engines, edits, explorer, command line, MCP server |
+| `examples/` | payments, allocation, word counts, idioms, and an IFL interpreter written in IFL |
+| `arena/` | the same programs in Python with the same explorer, and competing language designs |
+| `machine/` | experiments below the language: virtual machines, encodings, instructions found automatically |
+| `experiments/` | protocols, tasks, judges, raw results |
+| `docs/` | prior work, and what it says against this project |
+
+```
+python3 -m ifl -C examples/payments check
+python3 -m pytest -q tests
+```

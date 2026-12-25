@@ -40,12 +40,13 @@ law order_free(lines: [Line]) where len(lines) > 1: total(lines) == total(revers
 
 **Types:** `int`, `text`, `bool`, a record or enum name, `ref Table`, `[T]`, `{K: V}`, and `T?` for a value that may be `none`.
 
-**Statements:** `let x = e` (fixed); `var x = e`, then `x = e` or `x += e`; `m[key] = e` and `xs[i] = e` for a `var` or a row's field; `row.field = e`; `let r = insert Order { customer: c, lines: [] }`; `let y = call other_operation(arg: e)`; `require cond else code`; `fail code`; `return e`; `if c { } else if d { } else { }`; `for x in xs where c { }`; `while c { }`; `break`, `continue`; `match e { circle(r) { } square(s) { } }`, or `some(x)` and `none` for `T?`. A `match` or `perform` must handle every case. A name cannot be declared again while it is still visible. One statement per line.
+**Statements:** `let x = e` (fixed); `var x = e`, then `x = e` or `x += e`; `m[key] = e` and `xs[i] = e` for a `var` or a row's field; `row.field = e`; `let r = insert Order { customer: c, lines: [] }`; `let y = call other_operation(arg: e)`; `require cond else code`; `fail code`; `return e`, also `return insert ...` and `return call ...`; `if c { } else if d { } else { }`; `for x in xs where c { }`; `while c { }`; `break`, `continue`; `match e { circle(r) { } square(s) { } }`, or `some(x)` and `none` for `T?`. A `match` must handle every case, or end with `else { }`; a `perform` must handle every outcome. A name cannot be declared again while it is still visible. One statement per line.
 
 **Expressions:** `+ - * / %` (`/` rounds down, `-x` negates), `== != < <= > >=`, `and or not implies`, `x in xs`, `x not in xs`, `if c then a else b`. `+` also joins texts and lists: `xs + [x]`.
-Lists: `[f(x) for x in xs where c by key desc, other_key]`, `count(x in xs where c)`, `any(x in xs where c)`, `sum(e for x in xs where c)`, `min(e for x in xs)`, `find(x in xs where c)`, `all(x in xs: c)`. Maps: `{}`, `{"a": 1}`, `{k: f(k) for k in xs}`; go through `keys(m)`. A table name is the list of its rows; an effect name is the list of its applied calls.
+Lists: `[f(x) for x in xs where c by key desc, other_key]`, `count(x in xs where c)`, `any(x in xs where c)`, `sum(e for x in xs where c)`, `min(e for x in xs)`, `find(x in xs where c)`, `all(x in xs: c)`. Maps: `{}`, `{"a": 1}`, `{k: f(k) for k in xs}`; go through `keys(m)`. A table name is the list of its rows.
 `find`, `min`, `max` over a list, `xs[i]`, `text[i]` and `m[key]` give a `T?`. Use `e ?? default`, `let x = e else error_code`, or `match`.
 Built in: `len abs min(a, b) max(a, b) range(from, to) str parse_int split(text, sep) words join(xs, sep) trim lower upper replace(text, old, new) contains(text, part) starts_with slice(xs, from, to) reverse distinct keys values put(map, key, value)`.
+**Did an effect really happen?** An effect's name is also the list of its calls that took place, whatever the answer was: `any(c in send where c.order == order)`. Ask this after `unknown` or a crash. You do not need another effect to find out.
 Functions may call themselves and each other, and may `fail`: the failure ends the whole request. That is the complete language; there are no imports, lambdas or generics.
 
 ```
@@ -65,7 +66,7 @@ fn top(source: text, n: int) -> [text] {
 
 # Tools
 
-`./ifl overview` lists all declarations. `./ifl show NAME...` prints them with statement ids. `./ifl deps NAME` (also `Table.field`, or an effect) says what reads, writes, calls or constrains it. `./ifl check` type-checks, runs `tests.json` and explores. `./ifl run 'JSON steps'` runs a scenario and prints the final state. `./ifl call NAME 'JSON arguments'` calls one routine.
+`./ifl overview` lists all declarations. `./ifl show NAME...` prints them with statement ids. `./ifl deps NAME` (also `Table.field`, or an effect) says what reads, writes, calls or constrains it. `./ifl check` type-checks, runs `tests.json` and explores. `./ifl run 'JSON steps'` runs a scenario and prints the final state. `./ifl call NAME 'JSON arguments'` calls one routine. `tests.json` (scenarios) and `explore.json` (sample values) are plain files: edit them directly, also when a task makes an old test wrong.
 
 `./ifl edit` reads edits from stdin and applies them all or nothing. Statements are addressed as `operation/s3`:
 

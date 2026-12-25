@@ -1,0 +1,1642 @@
+# An interpreter for the pure core of this language (enum, record and fn), written in that core, so it can run itself.
+# evaluate = tokenize -> parse -> check types -> run. A rejected program ends the request with an error code.
+# What the program itself does wrong comes back as the value `stopped`.
+
+# ---- What a program computes with ----
+
+# `entries` is a map, `object` a record, `tagged` a variant of an enum.
+enum Value {
+  number(n: int), string(s: text), truth(b: bool), nothing, items(xs: [Value]), entries(m: {Value: Value})
+  object(fields: {text: Value}), tagged(tag: Tag), stopped(how: Stop)
+}
+
+record Tag { name: text, parts: [Value] }
+
+# `failed`: the program ran `fail code`. `broken`: division_by_zero, no_such_element or ensures.
+enum Stop { failed(code: text), broken(rule: text) }
+
+# ---- Syntax trees ----
+
+enum Kind { int_kind, text_kind, bool_kind, any_kind, none_kind, list_kind, map_kind, optional, named }
+
+# A record and not an enum with fields, because most questions are only about the kind.
+record Type { kind: Kind, name: text, parts: [Type] }
+
+enum Op { plus, minus, times, divide, modulo, equal, unequal, less, at_most, more, at_least, both, either }
+
+# The parser rewrites `-x`, `implies`, `not in`, `all`, `require`, `x += e` and `m[k] = e` into these.
+enum Expr {
+  literal(v: Value, type: Type), variable(name: text), field(of: Expr, name: text), index(of: Expr, key: Expr)
+  apply(name: text, args: [Expr]), build(name: text, fields: [Named]), list_of(parts: [Expr]), map_of(pairs: [Pair])
+  binary(op: Op, left: Expr, right: Expr), inverse(of: Expr), fallback(left: Expr, right: Expr), member(item: Expr, of: Expr)
+  choice(cond: Expr, yes: Expr, no: Expr), each(value: Expr, loop: Loop, keys: [SortKey]), map_each(key: Expr, value: Expr, loop: Loop)
+  fold(kind: text, loop: Loop, value: Expr)
+}
+
+record Named { name: text, value: Expr }
+
+record Pair { key: Expr, value: Expr }
+
+record SortKey { key: Expr, down: bool }
+
+# `name in of where cond`
+record Loop { name: text, of: Expr, cond: Expr? }
+
+enum Stmt {
+  declare(name: text, changes: bool, type: Type?, value: Expr, otherwise: text?), assign(name: text, value: Expr)
+  branch(cond: Expr, yes: [Stmt], no: [Stmt]), cases(value: Expr, arms: [Arm]), repeat(cond: Expr, body: [Stmt])
+  go_through(loop: Loop, body: [Stmt]), give(value: Expr), stop(code: text), leave, skip_on
+}
+
+record Arm { name: text, binds: [text], body: [Stmt] }
+
+record Param { name: text, type: Type }
+
+record Fn { params: [Param], names: [text], returns: Type, ensures: [Expr], body: [Stmt] }
+
+# `homes` says which enums have a variant; `builtins` gives the parameter types of the built-in functions.
+record Program {
+  records: {text: [Param]}, enums: {text: {text: [Param]}}, homes: {text: [text]}, fns: {text: Fn}, builtins: {text: [Type]}
+}
+
+# ---- Tokens ----
+
+enum TokenKind { name_token, symbol_token, int_token, text_token, line_end, file_end }
+
+# `look` is a name or symbol itself, "\n" for a line end, and "" for the rest.
+record Token { kind: TokenKind, look: text, value: text }
+
+fn is_digit(c: text) -> bool {
+  return c >= "0" and c <= "9"
+}
+
+fn is_letter(c: text) -> bool {
+  return c >= "a" and c <= "z" or c >= "A" and c <= "Z" or c == "_"
+}
+
+# Where the name or number starting here ends.
+fn word_end(source: text, start: int) -> int {
+  let letters = is_letter(source[start] ?? "")
+  var i = start
+  while is_digit(source[i] ?? "") or letters and is_letter(source[i] ?? "") {
+    i += 1
+  }
+  return i
+}
+
+fn unescaped(c: text) -> text {
+  require c != "\n" else bad_token
+  return if c == "n" then "\n" else if c == "t" then "\t" else if c == "\"" or c == "\\" then c else "\\" + c
+}
+
+# Line ends inside ( ) and [ ] do not count. Comments vanish here.
+fn tokenize(source: text) -> [Token] {
+  var out: [Token] = []
+  var depth = 0
+  var i = 0
+  while i < len(source) {
+    let start = i
+    let c = source[i] ?? ""
+    i += 1
+    if c == " " or c == "\t" or c == "\r" {
+      continue
+    }
+    if c == "\n" {
+      if depth <= 0 {
+        out += [Token { kind: line_end, look: "\n", value: "" }]
+      }
+    } else if c == "#" {
+      while (source[i] ?? "\n") != "\n" {
+        i += 1
+      }
+    } else if is_letter(c) {
+      i = word_end(source, start)
+      out += [Token { kind: name_token, look: slice(source, start, i), value: "" }]
+    } else if is_digit(c) {
+      i = word_end(source, start)
+      out += [Token { kind: int_token, look: "", value: slice(source, start, i) }]
+    } else if c == "\"" {
+      var value = ""
+      while source[i] != "\"" {
+        let d = source[i] ?? "\n"
+        require d != "\n" else bad_token
+        value += if d == "\\" then unescaped(source[i + 1] ?? "\n") else d
+        i += if d == "\\" then 2 else 1
+      }
+      i += 1
+      out += [Token { kind: text_token, look: "", value: value }]
+    } else {
+      let two = slice(source, start, i + 1)
+      let mark = if two in ["->", "==", "!=", "<=", ">=", "??"] then two else c
+      require mark == two or contains("{}()[]:,.;<>=+-*/%|?", c) else bad_token
+      depth += if c == "(" or c == "[" then 1 else if c == ")" or c == "]" then -1 else 0
+      i = start + len(mark)
+      out += [Token { kind: symbol_token, look: mark, value: "" }]
+    }
+  }
+  return out + [Token { kind: line_end, look: "\n", value: "" }, Token { kind: file_end, look: "", value: "" }]
+}
+
+# ---- Parser: each function takes the tokens and a position, and returns what it read and the position after it ----
+
+record ExprAt { node: Expr, at: int }
+
+record ExprsAt { nodes: [Expr], at: int }
+
+record LoopAt { loop: Loop, at: int }
+
+record TypeAt { type: Type, at: int }
+
+record ParamsAt { params: [Param], at: int }
+
+record StmtAt { stmt: Stmt, at: int }
+
+record BodyAt { body: [Stmt], at: int }
+
+fn look(ts: [Token], i: int) -> text {
+  match ts[i] {
+    some(t) { return t.look }
+    none { return "" }
+  }
+}
+
+fn expect(ts: [Token], i: int, symbol: text) -> int {
+  require look(ts, i) == symbol else bad_syntax
+  return i + 1
+}
+
+# Past line ends.
+fn wrap(ts: [Token], start: int) -> int {
+  var i = start
+  while look(ts, i) == "\n" {
+    i += 1
+  }
+  return i
+}
+
+# Past line ends and semicolons.
+fn skip(ts: [Token], start: int) -> int {
+  var i = start
+  while look(ts, i) == "\n" or look(ts, i) == ";" {
+    i += 1
+  }
+  return i
+}
+
+# To the next item in brackets, after a comma or a line end.
+fn separator(ts: [Token], i: int, close: text) -> int {
+  let next = wrap(ts, i)
+  let found = look(ts, next)
+  require found == "," or found == close or next > i else bad_syntax
+  return wrap(ts, if found == "," then next + 1 else next)
+}
+
+fn is_reserved(word: text) -> bool {
+  let words1 = " let var if then else for in where by desc while match return fail require break continue perform call insert "
+  let words2 = " and or not implies all true false none some unknown enum record table effect fn operation invariant law emit "
+  return contains(words1 + words2, " " + word + " ")
+}
+
+fn name_at(ts: [Token], i: int) -> text {
+  let t = ts[i] else bad_syntax
+  require t.kind == name_token and not is_reserved(t.look) else bad_syntax
+  return t.look
+}
+
+# An open decision, `?name`
+fn is_hole(ts: [Token], i: int) -> bool {
+  return look(ts, i) == "?" and is_letter(slice(look(ts, i + 1), 0, 1))
+}
+
+fn plain(kind: Kind) -> Type {
+  return Type { kind: kind, name: "", parts: [] }
+}
+
+fn holder(kind: Kind, parts: [Type]) -> Type {
+  return Type { kind: kind, name: "", parts: parts }
+}
+
+fn type_named(name: text) -> Type {
+  let scalars = {"int": int_kind, "text": text_kind, "bool": bool_kind}
+  return Type { kind: scalars[name] ?? named, name: if name in scalars then "" else name, parts: [] }
+}
+
+fn type_at(ts: [Token], i: int) -> TypeAt {
+  let word = look(ts, i)
+  require word != "ref" else outside_subset
+  var found = TypeAt { type: plain(any_kind), at: i }
+  if word == "[" {
+    let item = type_at(ts, i + 1)
+    found = TypeAt { type: holder(list_kind, [item.type]), at: expect(ts, item.at, "]") }
+  } else if word == "{" {
+    let key = type_at(ts, i + 1)
+    let value = type_at(ts, expect(ts, key.at, ":"))
+    found = TypeAt { type: holder(map_kind, [key.type, value.type]), at: expect(ts, value.at, "}") }
+  } else {
+    found = TypeAt { type: type_named(name_at(ts, i)), at: i + 1 }
+  }
+  if look(ts, found.at) == "?" {
+    return TypeAt { type: holder(optional, [found.type]), at: found.at + 1 }
+  }
+  return found
+}
+
+# `a: T, b: U` up to the closing bracket
+fn params_at(ts: [Token], start: int, close: text) -> ParamsAt {
+  var params: [Param] = []
+  var i = wrap(ts, start)
+  while look(ts, i) != close {
+    let name = name_at(ts, i)
+    require not any(p in params where p.name == name) else name_taken
+    let found = type_at(ts, expect(ts, i + 1, ":"))
+    params += [Param { name: name, type: found.type }]
+    i = separator(ts, found.at, close)
+  }
+  return ParamsAt { params: params, at: i + 1 }
+}
+
+fn exprs_at(ts: [Token], start: int, close: text) -> ExprsAt {
+  var nodes: [Expr] = []
+  var i = wrap(ts, start)
+  while look(ts, i) != close {
+    let found = expr_at(ts, i)
+    nodes += [found.node]
+    i = separator(ts, found.at, close)
+  }
+  return ExprsAt { nodes: nodes, at: i + 1 }
+}
+
+fn truth_literal(b: bool) -> Expr {
+  return literal(truth(b), plain(bool_kind))
+}
+
+fn expr_at(ts: [Token], start: int) -> ExprAt {
+  let i = wrap(ts, start)
+  if look(ts, i) == "if" {
+    let cond = expr_at(ts, i + 1)
+    let yes = expr_at(ts, expect(ts, cond.at, "then"))
+    let no = expr_at(ts, expect(ts, wrap(ts, yes.at), "else"))
+    return ExprAt { node: choice(cond.node, yes.node, no.node), at: no.at }
+  }
+  let left = operators_at(ts, i, 2)
+  if look(ts, left.at) == "implies" {
+    let right = expr_at(ts, left.at + 1)
+    return ExprAt { node: binary(either, inverse(left.node), right.node), at: right.at }
+  }
+  return left
+}
+
+fn level_of(op: text) -> int {
+  let levels = {
+    "??": 2, "or": 3, "and": 4, "==": 6, "!=": 6, "<": 6, "<=": 6, ">": 6, ">=": 6, "in": 6, "+": 7, "-": 7, "*": 8, "/": 8, "%": 8
+  }
+  return levels[op] ?? 0
+}
+
+fn combined(op: text, left: Expr, right: Expr) -> Expr {
+  if op == "??" {
+    return fallback(left, right)
+  }
+  if op == "in" {
+    return member(left, right)
+  }
+  if op == "not" {
+    return inverse(member(left, right))
+  }
+  let ops = {
+    "+": plus, "-": minus, "*": times, "/": divide, "%": modulo, "==": equal, "!=": unequal, "<": less, "<=": at_most
+    ">": more, ">=": at_least, "and": both, "or": either
+  }
+  let known = ops[op] else bad_syntax
+  return binary(known, left, right)
+}
+
+# Operators of at least this level. `not` and `all` are level 5, between `and` and the comparisons, which do not chain.
+fn operators_at(ts: [Token], start: int, lowest: int) -> ExprAt {
+  let first = look(ts, start)
+  let prefixed = lowest <= 5 and (first == "not" or first == "all")
+  var left = if prefixed then ExprAt { node: list_of([]), at: start } else unary_at(ts, start)
+  if prefixed {
+    left = if first == "all" then quantifier_at(ts, start + 1) else operators_at(ts, start + 1, 5)
+    left = ExprAt { node: inverse(left.node), at: left.at }
+  }
+  var highest = if prefixed then 5 else 8
+  while true {
+    let op = look(ts, left.at)
+    let after = look(ts, left.at + 1)
+    let absent = op == "not" and after == "in"
+    let level = if absent then 6 else level_of(op)
+    if level < lowest or level > highest or after == "=" {  # `x += 1` is a statement
+      return left
+    }
+    let i = if absent then left.at + 2 else left.at + 1
+    let breaks = level > 2 and op != "in" and not absent
+    let right = operators_at(ts, if breaks then wrap(ts, i) else i, if level == 2 then 2 else level + 1)
+    left = ExprAt { node: combined(op, left.node, right.node), at: right.at }
+    if level == 6 {
+      highest = 5
+    }
+  }
+}
+
+# `x in xs [where c]: body`, or the same in parentheses. Gives the opposite: `any(x in xs where not body)`.
+fn quantifier_at(ts: [Token], start: int) -> ExprAt {
+  let closed = look(ts, start) == "("
+  let i = if closed then start + 1 else start
+  let of = operators_at(ts, expect(ts, i + 1, "in"), 2)
+  var cond = ExprAt { node: truth_literal(true), at: of.at }
+  if look(ts, of.at) == "where" {
+    cond = operators_at(ts, of.at + 1, 2)
+  }
+  let body = expr_at(ts, expect(ts, cond.at, ":"))
+  let loop = Loop { name: name_at(ts, i), of: of.node, cond: binary(both, cond.node, inverse(body.node)) }
+  return ExprAt {
+    node: fold("any", loop, truth_literal(true)), at: if closed then expect(ts, wrap(ts, body.at), ")") else body.at
+  }
+}
+
+# `-x`, and what follows a value: `.field` and `[key]`
+fn unary_at(ts: [Token], start: int) -> ExprAt {
+  if look(ts, start) == "-" {
+    let of = unary_at(ts, start + 1)
+    return ExprAt { node: binary(minus, literal(number(0), plain(int_kind)), of.node), at: of.at }
+  }
+  var left = atom_at(ts, start)
+  while true {
+    let mark = look(ts, left.at)
+    if mark == "." {
+      left = ExprAt { node: field(left.node, name_at(ts, left.at + 1)), at: left.at + 2 }
+    } else if mark == "[" {
+      let key = expr_at(ts, left.at + 1)
+      left = ExprAt { node: index(left.node, key.node), at: expect(ts, wrap(ts, key.at), "]") }
+    } else {
+      return left
+    }
+  }
+}
+
+fn atom_at(ts: [Token], i: int) -> ExprAt {
+  let t = ts[i] else bad_syntax
+  match t.kind {
+    int_token {
+      let n = parse_int(t.value) else bad_token
+      return ExprAt { node: literal(number(n), plain(int_kind)), at: i + 1 }
+    }
+    text_token { return ExprAt { node: literal(string(t.value), plain(text_kind)), at: i + 1 } }
+    name_token {
+      if t.look == "true" or t.look == "false" {
+        return ExprAt { node: truth_literal(t.look == "true"), at: i + 1 }
+      }
+      if t.look == "none" {
+        return ExprAt { node: literal(nothing, plain(none_kind)), at: i + 1 }
+      }
+      return named_at(ts, i, name_at(ts, i))
+    }
+    symbol_token {
+      if t.look == "(" {
+        let inner = expr_at(ts, i + 1)
+        return ExprAt { node: inner.node, at: expect(ts, wrap(ts, inner.at), ")") }
+      }
+      require not is_hole(ts, i) else outside_subset
+      require t.look == "[" or t.look == "{" else bad_syntax
+      return if t.look == "[" then list_at(ts, i + 1) else map_at(ts, i + 1)
+    }
+    else { fail bad_syntax }
+  }
+}
+
+# A name, a call, an aggregate or a record
+fn named_at(ts: [Token], i: int, name: text) -> ExprAt {
+  let mark = look(ts, i + 1)
+  if mark == "(" {
+    if name in ["count", "sum", "any", "find", "min", "max"] {
+      return fold_at(ts, i + 2, name)
+    }
+    let args = exprs_at(ts, i + 2, ")")
+    return ExprAt { node: apply(name, args.nodes), at: args.at }
+  }
+  if mark == "{" and name >= "A" and slice(name, 0, 1) <= "Z" {
+    var fields: [Named] = []
+    var j = wrap(ts, i + 2)
+    while look(ts, j) != "}" {
+      let key = name_at(ts, j)
+      require not any(f in fields where f.name == key) else name_taken
+      require look(ts, j + 1) == ":" or look(ts, j + 1) == "=" else bad_syntax
+      let value = expr_at(ts, j + 2)
+      fields += [Named { name: key, value: value.node }]
+      j = separator(ts, value.at, "}")
+    }
+    return ExprAt { node: build(name, fields), at: j + 1 }
+  }
+  return ExprAt { node: variable(name), at: i + 1 }
+}
+
+fn loop_at(ts: [Token], start: int) -> LoopAt {
+  let name = name_at(ts, start)
+  let of = operators_at(ts, expect(ts, start + 1, "in"), 2)
+  let i = wrap(ts, of.at)
+  if look(ts, i) != "where" {
+    return LoopAt { loop: Loop { name: name, of: of.node, cond: none }, at: i }
+  }
+  let cond = expr_at(ts, i + 1)
+  return LoopAt { loop: Loop { name: name, of: of.node, cond: cond.node }, at: cond.at }
+}
+
+fn fold_at(ts: [Token], start: int, kind: text) -> ExprAt {
+  var i = wrap(ts, start)
+  var value = truth_literal(true)
+  if kind in ["sum", "min", "max"] {
+    let first = expr_at(ts, i)
+    if look(ts, first.at) == "," and kind != "sum" {
+      let others = exprs_at(ts, first.at + 1, ")")
+      return ExprAt { node: apply(kind, [first.node] + others.nodes), at: others.at }
+    }
+    i = expect(ts, wrap(ts, first.at), "for")
+    value = first.node
+  }
+  let found = loop_at(ts, i)
+  if kind == "find" {
+    value = variable(found.loop.name)
+  }
+  return ExprAt { node: fold(kind, found.loop, value), at: expect(ts, wrap(ts, found.at), ")") }
+}
+
+fn list_at(ts: [Token], start: int) -> ExprAt {
+  let i = wrap(ts, start)
+  if look(ts, i) == "]" {
+    return ExprAt { node: list_of([]), at: i + 1 }
+  }
+  let first = expr_at(ts, i)
+  let j = wrap(ts, first.at)
+  if look(ts, j) != "for" {
+    let others = exprs_at(ts, separator(ts, first.at, "]"), "]")
+    return ExprAt { node: list_of([first.node] + others.nodes), at: others.at }
+  }
+  let found = loop_at(ts, j + 1)
+  var keys: [SortKey] = []
+  var k = found.at
+  while look(ts, k) == (if keys == [] then "by" else ",") {
+    let key = operators_at(ts, wrap(ts, k + 1), 2)
+    let down = look(ts, key.at) == "desc"
+    keys += [SortKey { key: key.node, down: down }]
+    k = if down then key.at + 1 else key.at
+  }
+  return ExprAt { node: each(first.node, found.loop, keys), at: expect(ts, wrap(ts, k), "]") }
+}
+
+fn is_constant(e: Expr) -> bool {
+  match e {
+    literal(v, type) { return true }
+    binary(op, left, right) { return is_constant(left) and is_constant(right) }
+    else { return false }
+  }
+}
+
+fn map_at(ts: [Token], start: int) -> ExprAt {
+  var pairs: [Pair] = []
+  var i = wrap(ts, start)
+  while look(ts, i) != "}" {
+    let key = expr_at(ts, i)
+    let value = expr_at(ts, expect(ts, key.at, ":"))
+    let j = wrap(ts, value.at)
+    if pairs == [] and look(ts, j) == "for" {
+      let found = loop_at(ts, j + 1)
+      return ExprAt { node: map_each(key.node, value.node, found.loop), at: expect(ts, wrap(ts, found.at), "}") }
+    }
+    require not is_constant(key.node) or not any(p in pairs where p.key == key.node) else name_taken
+    pairs += [Pair { key: key.node, value: value.node }]
+    i = separator(ts, value.at, "}")
+  }
+  return ExprAt { node: map_of(pairs), at: i + 1 }
+}
+
+fn block_at(ts: [Token], start: int) -> BodyAt {
+  var body: [Stmt] = []
+  var i = skip(ts, expect(ts, start, "{"))
+  while look(ts, i) != "}" {
+    let found = statement_at(ts, i)
+    body += [found.stmt]
+    require look(ts, found.at) in ["\n", ";", "}"] else bad_syntax
+    i = skip(ts, found.at)
+  }
+  return BodyAt { body: body, at: i + 1 }
+}
+
+# After `if`
+fn branch_at(ts: [Token], start: int) -> StmtAt {
+  let cond = expr_at(ts, start)
+  let yes = block_at(ts, cond.at)
+  let i = skip(ts, yes.at)
+  if look(ts, i) != "else" {
+    return StmtAt { stmt: branch(cond.node, yes.body, []), at: yes.at }
+  }
+  if look(ts, i + 1) == "if" {
+    let other = branch_at(ts, i + 2)
+    return StmtAt { stmt: branch(cond.node, yes.body, [other.stmt]), at: other.at }
+  }
+  let no = block_at(ts, i + 1)
+  return StmtAt { stmt: branch(cond.node, yes.body, no.body), at: no.at }
+}
+
+# After `let` or `var`
+fn declare_at(ts: [Token], start: int, changes: bool) -> StmtAt {
+  let name = name_at(ts, start)
+  var type: Type? = none
+  var i = start + 1
+  if look(ts, i) == ":" {
+    let found = type_at(ts, i + 1)
+    type = found.type
+    i = found.at
+  }
+  i = expect(ts, i, "=")
+  require look(ts, i) not in ["insert", "call"] else outside_subset
+  let value = expr_at(ts, i)
+  if changes or look(ts, value.at) != "else" {
+    return StmtAt { stmt: declare(name, changes, type, value.node, none), at: value.at }
+  }
+  let j = if look(ts, value.at + 1) == "fail" then value.at + 2 else value.at + 1
+  return StmtAt { stmt: declare(name, changes, type, value.node, name_at(ts, j)), at: j + 1 }
+}
+
+# After `match`. The case `else` is the last one.
+fn cases_at(ts: [Token], start: int) -> StmtAt {
+  let value = expr_at(ts, start)
+  var arms: [Arm] = []
+  var i = skip(ts, expect(ts, value.at, "{"))
+  while look(ts, i) != "}" {
+    let name = look(ts, i)
+    require is_letter(slice(name, 0, 1)) and not any(a in arms where a.name == "else") else bad_syntax
+    var binds: [text] = []
+    i += 1
+    if look(ts, i) == "(" and name != "else" {
+      i = wrap(ts, i + 1)
+      while look(ts, i) != ")" {
+        binds += [name_at(ts, i)]
+        i = separator(ts, i + 1, ")")
+      }
+      i += 1
+    }
+    let body = block_at(ts, if look(ts, i) == "->" then i + 1 else i)
+    arms += [Arm { name: name, binds: binds, body: body.body }]
+    i = skip(ts, if look(ts, body.at) == "," then body.at + 1 else body.at)
+  }
+  return StmtAt { stmt: cases(value.node, arms), at: i + 1 }
+}
+
+# `x = e`, `x += e`, `m[key] = e`
+fn assign_at(ts: [Token], start: int) -> StmtAt {
+  let name = name_at(ts, start)
+  var target = ExprAt { node: variable(name), at: start + 1 }
+  var key: Expr? = none
+  if look(ts, target.at) == "[" {
+    target = unary_at(ts, start)
+    let inner = expr_at(ts, start + 2)
+    require target.at == expect(ts, wrap(ts, inner.at), "]") else bad_syntax
+    key = inner.node
+  }
+  let step = look(ts, target.at)
+  require step != "." else outside_subset
+  let steps = step in ["+", "-", "*"]
+  let value = expr_at(ts, expect(ts, if steps then target.at + 1 else target.at, "="))
+  let whole = if steps then combined(step, target.node, value.node) else value.node
+  match key {
+    some(k) { return StmtAt { stmt: assign(name, apply("put", [variable(name), k, whole])), at: value.at } }
+    none { return StmtAt { stmt: assign(name, whole), at: value.at } }
+  }
+}
+
+fn statement_at(ts: [Token], i: int) -> StmtAt {
+  let word = look(ts, i)
+  require word not in ["insert", "call", "perform", "emit"] and not is_hole(ts, i) else outside_subset
+  if word == "let" or word == "var" {
+    return declare_at(ts, i + 1, word == "var")
+  }
+  if word == "if" {
+    return branch_at(ts, i + 1)
+  }
+  if word == "return" {
+    require look(ts, i + 1) != "\n" else bad_syntax
+    require look(ts, i + 1) not in ["insert", "call"] else outside_subset
+    let value = expr_at(ts, i + 1)
+    return StmtAt { stmt: give(value.node), at: value.at }
+  }
+  if word == "require" {
+    let cond = expr_at(ts, i + 1)
+    let j = expect(ts, wrap(ts, cond.at), "else")
+    let k = if look(ts, j) == "fail" then j + 1 else j
+    return StmtAt { stmt: branch(cond.node, [], [stop(name_at(ts, k))]), at: k + 1 }
+  }
+  if word == "match" {
+    return cases_at(ts, i + 1)
+  }
+  if word == "for" {
+    let found = loop_at(ts, i + 1)
+    let body = block_at(ts, found.at)
+    return StmtAt { stmt: go_through(found.loop, body.body), at: body.at }
+  }
+  if word == "while" {
+    let cond = expr_at(ts, i + 1)
+    let body = block_at(ts, cond.at)
+    return StmtAt { stmt: repeat(cond.node, body.body), at: body.at }
+  }
+  if word == "fail" {
+    return StmtAt { stmt: stop(name_at(ts, i + 1)), at: i + 2 }
+  }
+  if word == "break" or word == "continue" {
+    return StmtAt { stmt: if word == "break" then leave else skip_on, at: i + 1 }
+  }
+  return assign_at(ts, i)
+}
+
+fn builtins() -> {text: [Type]} {
+  let a = plain(any_kind)
+  let n = plain(int_kind)
+  let t = plain(text_kind)
+  let list = holder(list_kind, [a])
+  let map = holder(map_kind, [a, a])
+  return {
+    "len": [a], "abs": [n], "min": [n, n], "max": [n, n], "range": [n, n], "str": [a], "parse_int": [t], "split": [t, t]
+    "words": [t], "join": [holder(list_kind, [t]), t], "trim": [t], "lower": [t], "upper": [t], "replace": [t, t, t]
+    "contains": [t, t], "starts_with": [t, t], "slice": [a, n, n], "reverse": [list], "distinct": [list], "keys": [map]
+    "values": [map], "put": [a, a, a]
+  }
+}
+
+fn parse(source: text) -> Program {
+  let ts = tokenize(source)
+  let known = builtins()
+  var records: {text: [Param]} = {}
+  var enums: {text: {text: [Param]}} = {}
+  var homes: {text: [text]} = {}
+  var fns: {text: Fn} = {}
+  var i = skip(ts, 0)
+  while i < len(ts) - 1 {
+    let word = look(ts, i)
+    require word not in ["table", "effect", "operation", "internal", "invariant", "law"] else outside_subset
+    require word in ["record", "enum", "fn"] else bad_syntax
+    let name = name_at(ts, i + 1)
+    require name not in records and name not in enums and name not in fns and name not in known else name_taken
+    if word == "record" {
+      let fields = params_at(ts, expect(ts, i + 2, "{"), "}")
+      records[name] = fields.params
+      i = fields.at
+    } else if word == "enum" {
+      var variants: {text: [Param]} = {}
+      i = wrap(ts, expect(ts, i + 2, "{"))
+      while look(ts, i) != "}" {
+        let variant = name_at(ts, i)
+        require variant not in variants else name_taken
+        var fields = ParamsAt { params: [], at: i + 1 }
+        if look(ts, i + 1) == "(" {
+          fields = params_at(ts, i + 2, ")")
+        }
+        variants[variant] = fields.params
+        homes[variant] = (homes[variant] ?? []) + [name]
+        i = separator(ts, fields.at, "}")
+      }
+      enums[name] = variants
+      i += 1
+    } else {
+      let params = params_at(ts, expect(ts, i + 2, "("), ")")
+      let returns = type_at(ts, expect(ts, params.at, "->"))
+      var ensures: [Expr] = []
+      i = wrap(ts, returns.at)
+      while look(ts, i) == "ensures" {
+        let rule = expr_at(ts, i + 1)
+        ensures += [rule.node]
+        i = wrap(ts, rule.at)
+      }
+      let body = block_at(ts, i)
+      fns[name] = Fn {
+        params: params.params, names: [p.name for p in params.params], returns: returns.type, ensures: ensures, body: body.body
+      }
+      i = body.at
+    }
+    require look(ts, i) == "\n" or look(ts, i) == ";" else bad_syntax
+    i = skip(ts, i)
+  }
+  return Program { records: records, enums: enums, homes: homes, fns: fns, builtins: known }
+}
+
+# ---- Types ----
+
+record Local { type: Type, changes: bool }
+
+fn part(t: Type, i: int) -> Type {
+  let found = t.parts[i] else internal
+  return found
+}
+
+# Can a value of type `got` be used where `want` is needed?
+fn fits(got: Type, want: Type) -> bool {
+  if got == want or got.kind == any_kind or want.kind == any_kind {
+    return true
+  }
+  if want.kind == optional {
+    return got.kind == none_kind or fits(if got.kind == optional then part(got, 0) else got, part(want, 0))
+  }
+  return got.kind == want.kind and got.kind in [list_kind, map_kind] and
+    all i in range(0, len(got.parts)): fits(part(got, i), part(want, i))
+}
+
+# The type covering both, if there is one. Where one says nothing (`[]` next to `[int]`), the other decides.
+fn joined(a: Type, b: Type) -> Type? {
+  if a == b or a.kind == any_kind {
+    return b
+  }
+  if b.kind == any_kind {
+    return a
+  }
+  if a.kind in [none_kind, optional] or b.kind in [none_kind, optional] {
+    let inner_a = if a.kind == optional then part(a, 0) else if a.kind == none_kind then plain(any_kind) else a
+    let inner_b = if b.kind == optional then part(b, 0) else if b.kind == none_kind then plain(any_kind) else b
+    match joined(inner_a, inner_b) {
+      some(inner) { return holder(optional, [inner]) }
+      none { return none }
+    }
+  }
+  if a.kind != b.kind or a.kind == named {
+    return none
+  }
+  let parts = [joined(part(a, i), part(b, i)) for i in range(0, len(a.parts))]
+  return if none in parts then none else holder(a.kind, [x ?? a for x in parts])
+}
+
+fn is_known(p: Program, t: Type) -> bool {
+  return (t.kind != named or t.name in p.records or t.name in p.enums) and all inner in t.parts: is_known(p, inner)
+}
+
+# Does it say what it holds? `[]` and `none` alone do not.
+fn is_clear(t: Type) -> bool {
+  return t.kind != any_kind and t.kind != none_kind and all inner in t.parts: is_clear(inner)
+}
+
+fn declared(scope: {text: Local}, name: text, type: Type, changes: bool) -> {text: Local} {
+  require name not in scope else name_taken
+  return put(scope, name, Local { type: type, changes: changes })
+}
+
+# The enum that a variant belongs to; `want` decides if there are several.
+fn home_of(p: Program, name: text, want: Type?) -> text {
+  let homes = p.homes[name] else unknown_name
+  match want {
+    some(t) {
+      let wanted = if t.kind == optional then part(t, 0) else t
+      if wanted.name in homes {
+        return wanted.name
+      }
+    }
+    none { }
+  }
+  require len(homes) == 1 else ambiguous_name
+  return homes[0] ?? ""
+}
+
+fn variant_types(p: Program, home: text, name: text) -> [Type] {
+  let variants = p.enums[home] else internal
+  let params = variants[name] else internal
+  return [f.type for f in params]
+}
+
+fn is_bool(p: Program, scope: {text: Local}, e: Expr) -> bool {
+  return type_of(p, scope, e, none) == plain(bool_kind)
+}
+
+# The scope inside a loop
+fn loop_scope(p: Program, scope: {text: Local}, loop: Loop) -> {text: Local} {
+  let of = type_of(p, scope, loop.of, none)
+  require of.kind == list_kind else wrong_type
+  let inner = declared(scope, loop.name, part(of, 0), false)
+  match loop.cond {
+    some(cond) { require is_bool(p, inner, cond) else wrong_type }
+    none { }
+  }
+  return inner
+}
+
+# One type for several expressions
+fn common_type(p: Program, scope: {text: Local}, es: [Expr], want: Type?) -> Type {
+  var type = plain(any_kind)
+  for e in es {
+    let got = type_of(p, scope, e, want ?? type)
+    let covering = joined(type, got) else wrong_type
+    type = covering
+  }
+  return type
+}
+
+fn argument_types(p: Program, scope: {text: Local}, args: [Expr], wants: [Type]) -> [Type] {
+  require len(args) == len(wants) else wrong_count
+  var out: [Type] = []
+  for i in range(0, len(args)) {
+    let arg = args[i] else internal
+    let want = wants[i] else internal
+    let got = type_of(p, scope, arg, want)
+    require fits(got, want) else wrong_type
+    out += [got]
+  }
+  return out
+}
+
+fn builtin_type(p: Program, name: text, got: [Type]) -> Type {
+  let a = got[0] else internal
+  if name in ["len", "abs", "min", "max"] {
+    require name != "len" or a.kind in [list_kind, map_kind, text_kind] else wrong_type
+    return plain(int_kind)
+  }
+  if name in ["contains", "starts_with"] {
+    return plain(bool_kind)
+  }
+  if name in ["split", "words"] {
+    return holder(list_kind, [plain(text_kind)])
+  }
+  if name == "range" {
+    return holder(list_kind, [plain(int_kind)])
+  }
+  if name == "parse_int" {
+    return holder(optional, [plain(int_kind)])
+  }
+  if name == "keys" or name == "values" {
+    return holder(list_kind, [if a.kind == map_kind then part(a, if name == "keys" then 0 else 1) else a])
+  }
+  if name in ["slice", "reverse", "distinct"] {
+    require a.kind in [list_kind, text_kind] else wrong_type
+    return a
+  }
+  if name == "put" {
+    let key = got[1] else internal
+    let value = got[2] else internal
+    if a.kind == list_kind {
+      require key.kind == int_kind else wrong_type
+      let item = joined(part(a, 0), value) else wrong_type
+      return holder(list_kind, [item])
+    }
+    require a.kind == map_kind else wrong_type
+    let keys_type = joined(part(a, 0), key) else wrong_type
+    let values_type = joined(part(a, 1), value) else wrong_type
+    return holder(map_kind, [keys_type, values_type])
+  }
+  if name == "str" {
+    let variants: {text: [Param]} = p.enums[a.name] ?? {}
+    let simple = a.kind == named and variants != {} and all v in values(variants): v == []
+    require a.kind in [int_kind, text_kind, bool_kind] or simple else wrong_type
+  }
+  return plain(text_kind)
+}
+
+# Its name, if this is only a name
+fn name_of(e: Expr) -> text? {
+  match e {
+    variable(name) { return name }
+    else { return none }
+  }
+}
+
+# Is it a name that is no variable? Then it is a variant, and the other operand says of which enum.
+fn is_variant(scope: {text: Local}, e: Expr) -> bool {
+  match name_of(e) {
+    some(name) { return name not in scope }
+    none { return false }
+  }
+}
+
+fn binary_type(p: Program, scope: {text: Local}, op: Op, left: Expr, right: Expr) -> Type {
+  let backwards = is_variant(scope, left)
+  let first = type_of(p, scope, if backwards then right else left, none)
+  let second = type_of(p, scope, if backwards then left else right, first)
+  let covering = joined(first, second) else wrong_type
+  let kind = covering.kind
+  if op == both or op == either {
+    require first.kind == bool_kind and second.kind == bool_kind else wrong_type
+    return plain(bool_kind)
+  }
+  if op == equal or op == unequal {
+    return plain(bool_kind)
+  }
+  if op in [less, at_most, more, at_least] {
+    require kind == int_kind or kind == text_kind else wrong_type
+    return plain(bool_kind)
+  }
+  require kind == int_kind or op == plus and (kind == text_kind or kind == list_kind) else wrong_type
+  return covering
+}
+
+# The type of an expression. `want` is what the place needs, if known; it only decides between equal variant names.
+fn type_of(p: Program, scope: {text: Local}, e: Expr, want: Type?) -> Type {
+  match e {
+    literal(v, type) { return type }
+    variable(name) {
+      match scope[name] {
+        some(local) { return local.type }
+        none {
+          let home = home_of(p, name, want)
+          require variant_types(p, home, name) == [] else wrong_count
+          return Type { kind: named, name: home, parts: [] }
+        }
+      }
+    }
+    field(of, name) {
+      let t = type_of(p, scope, of, none)
+      let fields = p.records[t.name] else wrong_type
+      let found = find(f in fields where f.name == name) else unknown_name
+      return found.type
+    }
+    index(of, key) {
+      let t = type_of(p, scope, of, none)
+      require t.kind in [list_kind, map_kind, text_kind] else wrong_type
+      let needed = if t.kind == map_kind then part(t, 0) else plain(int_kind)
+      require fits(type_of(p, scope, key, needed), needed) else wrong_type
+      let item = if t.kind == text_kind then t else part(t, if t.kind == map_kind then 1 else 0)
+      return if item.kind == optional then item else holder(optional, [item])
+    }
+    apply(name, args) {
+      match p.fns[name] {
+        some(f) {
+          let got = argument_types(p, scope, args, [a.type for a in f.params])
+          return f.returns
+        }
+        none { }
+      }
+      match p.builtins[name] {
+        some(wants) { return builtin_type(p, name, argument_types(p, scope, args, wants)) }
+        none { }
+      }
+      let home = home_of(p, name, want)
+      let got = argument_types(p, scope, args, variant_types(p, home, name))
+      return Type { kind: named, name: home, parts: [] }
+    }
+    build(name, given) {
+      let fields = p.records[name] else unknown_name
+      for g in given {
+        let f = find(x in fields where x.name == g.name) else unknown_name
+        require fits(type_of(p, scope, g.value, f.type), f.type) else wrong_type
+      }
+      require len(given) == len(fields) else missing_field
+      return Type { kind: named, name: name, parts: [] }
+    }
+    list_of(parts) {
+      match want {
+        some(t) { return holder(list_kind, [common_type(p, scope, parts, if t.kind == list_kind then part(t, 0) else none)]) }
+        none { return holder(list_kind, [common_type(p, scope, parts, none)]) }
+      }
+    }
+    map_of(pairs) {
+      let t = want ?? plain(any_kind)
+      let key_type = common_type(p, scope, [x.key for x in pairs], if t.kind == map_kind then part(t, 0) else none)
+      let value_type = common_type(p, scope, [x.value for x in pairs], if t.kind == map_kind then part(t, 1) else none)
+      return holder(map_kind, [key_type, value_type])
+    }
+    inverse(of) {
+      require is_bool(p, scope, of) else wrong_type
+      return plain(bool_kind)
+    }
+    binary(op, left, right) { return binary_type(p, scope, op, left, right) }
+    fallback(left, right) {
+      let t = type_of(p, scope, left, want)
+      require t.kind == optional else wrong_type
+      let covering = joined(part(t, 0), type_of(p, scope, right, part(t, 0))) else wrong_type
+      return covering
+    }
+    member(item, of) {
+      var item_type = plain(any_kind)
+      if not is_variant(scope, item) {
+        item_type = type_of(p, scope, item, none)
+      }
+      let t = type_of(p, scope, of, holder(list_kind, [item_type]))
+      require t.kind == list_kind or t.kind == map_kind else wrong_type
+      if is_variant(scope, item) {
+        item_type = type_of(p, scope, item, part(t, 0))
+      }
+      require joined(item_type, part(t, 0)) != none else wrong_type
+      return plain(bool_kind)
+    }
+    choice(cond, yes, no) {
+      require is_bool(p, scope, cond) else wrong_type
+      return common_type(p, scope, [yes, no], want)
+    }
+    each(value, loop, keys) {
+      let inner = loop_scope(p, scope, loop)
+      for k in keys {
+        let by_type = type_of(p, inner, k.key, none)
+        require by_type.kind in [int_kind, text_kind, bool_kind] else wrong_type
+      }
+      let t = want ?? plain(any_kind)
+      return holder(list_kind, [type_of(p, inner, value, if t.kind == list_kind then part(t, 0) else none)])
+    }
+    map_each(key, value, loop) {
+      let inner = loop_scope(p, scope, loop)
+      return holder(map_kind, [type_of(p, inner, key, none), type_of(p, inner, value, none)])
+    }
+    fold(kind, loop, value) {
+      let t = type_of(p, loop_scope(p, scope, loop), value, none)
+      if kind == "any" {
+        return t
+      }
+      if kind == "count" or kind == "sum" {
+        require kind == "count" or t.kind == int_kind else wrong_type
+        return plain(int_kind)
+      }
+      require kind == "find" or t.kind == int_kind or t.kind == text_kind else wrong_type
+      return holder(optional, [t])
+    }
+  }
+}
+
+fn declared_type(p: Program, scope: {text: Local}, type: Type?, value: Expr, otherwise: text?) -> Type {
+  var want = type
+  match type {
+    some(t) {
+      require is_known(p, t) else unknown_name
+      if otherwise != none {
+        want = holder(optional, [t])
+      }
+    }
+    none { }
+  }
+  let got = type_of(p, scope, value, want)
+  require fits(got, want ?? got) and (otherwise == none or got.kind == optional) else wrong_type
+  let found = type ?? (if otherwise == none then got else part(got, 0))
+  require is_clear(found) else unclear_type
+  return found
+}
+
+# How a block ends. `leaves`: every path returns, fails or goes back. `breaks`: some path leaves the loop around it.
+record End { leaves: bool, breaks: bool }
+
+fn check_arms(p: Program, returns: Type, scope: {text: Local}, value: Expr, arms: [Arm], looping: bool) -> End {
+  let t = type_of(p, scope, value, none)
+  require t.kind == optional or t.name in p.enums else wrong_type
+  let variants: {text: [Param]} = p.enums[t.name] ?? {}
+  let holds = if t.kind == optional then {"some": [part(t, 0)], "none": []} else {v: variant_types(p, t.name, v) for v in keys(variants)}
+  var seen: [text] = []
+  var end = End { leaves: arms != [], breaks: false }
+  for arm in arms {
+    let types = put(holds, "else", [])[arm.name] else unknown_name
+    require arm.name not in seen else name_taken
+    require len(types) == len(arm.binds) else wrong_count
+    seen += [arm.name]
+    var inner = scope
+    for i in range(0, len(types)) {
+      inner = declared(inner, arm.binds[i] ?? "", types[i] ?? t, false)
+    }
+    let ending = check_block(p, returns, inner, arm.body, looping)
+    end = End { leaves: end.leaves and ending.leaves, breaks: end.breaks or ending.breaks }
+  }
+  let covered = all name in keys(holds): name in seen
+  require covered or "else" in seen else missing_case
+  require not covered or "else" not in seen else unreachable
+  return end
+}
+
+fn check_block(p: Program, returns: Type, outer: {text: Local}, body: [Stmt], looping: bool) -> End {
+  var scope = outer
+  var end = End { leaves: false, breaks: false }
+  for s in body {
+    require not end.leaves else unreachable
+    match s {
+      declare(name, changes, type, value, otherwise) {
+        scope = declared(scope, name, declared_type(p, scope, type, value, otherwise), changes)
+      }
+      assign(name, value) {
+        let local = scope[name] else unknown_name
+        require local.changes else cannot_change
+        require fits(type_of(p, scope, value, local.type), local.type) else wrong_type
+      }
+      branch(cond, yes, no) {
+        require is_bool(p, scope, cond) else wrong_type
+        let a = check_block(p, returns, scope, yes, looping)
+        let b = check_block(p, returns, scope, no, looping)
+        end = End { leaves: a.leaves and b.leaves, breaks: end.breaks or a.breaks or b.breaks }
+      }
+      cases(value, arms) {
+        let a = check_arms(p, returns, scope, value, arms, looping)
+        end = End { leaves: a.leaves, breaks: end.breaks or a.breaks }
+      }
+      repeat(cond, inner) {
+        require is_bool(p, scope, cond) else wrong_type
+        let a = check_block(p, returns, scope, inner, true)
+        end = End { leaves: cond == truth_literal(true) and not a.breaks, breaks: end.breaks }
+      }
+      go_through(loop, inner) {
+        let a = check_block(p, returns, loop_scope(p, scope, loop), inner, true)
+      }
+      give(value) {
+        require fits(type_of(p, scope, value, returns), returns) else wrong_type
+        end = End { leaves: true, breaks: end.breaks }
+      }
+      stop(code) { end = End { leaves: true, breaks: end.breaks } }
+      leave {
+        require looping else not_in_loop
+        end = End { leaves: true, breaks: true }
+      }
+      skip_on {
+        require looping else not_in_loop
+        end = End { leaves: true, breaks: end.breaks }
+      }
+    }
+  }
+  return end
+}
+
+fn check(p: Program) -> bool {
+  for fields in values(p.records) {
+    require all f in fields: is_known(p, f.type) else unknown_name
+  }
+  for variants in values(p.enums) {
+    require all fields in values(variants): all f in fields: is_known(p, f.type) else unknown_name
+  }
+  for f in values(p.fns) {
+    require is_known(p, f.returns) and all a in f.params: is_known(p, a.type) else unknown_name
+    let scope = {a.name: Local { type: a.type, changes: false } for a in f.params}
+    let end = check_block(p, f.returns, scope, f.body, false)
+    require end.leaves else no_return
+    for rule in f.ensures {
+      require is_bool(p, declared(scope, "result", f.returns, false), rule) else wrong_type
+    }
+  }
+  return true
+}
+
+# ---- Running. The check has made sure of the types, so the cases that give `internal` cannot happen ----
+
+fn is_stopped(v: Value) -> bool {
+  match v {
+    stopped(how) { return true }
+    else { return false }
+  }
+}
+
+fn int_in(v: Value) -> int {
+  match v {
+    number(n) { return n }
+    else { fail internal }
+  }
+}
+
+fn text_in(v: Value) -> text {
+  match v {
+    string(s) { return s }
+    else { fail internal }
+  }
+}
+
+fn bool_in(v: Value) -> bool {
+  match v {
+    truth(b) { return b }
+    else { fail internal }
+  }
+}
+
+fn list_in(v: Value) -> [Value] {
+  match v {
+    items(xs) { return xs }
+    else { fail internal }
+  }
+}
+
+fn map_in(v: Value) -> {Value: Value} {
+  match v {
+    entries(m) { return m }
+    else { fail internal }
+  }
+}
+
+fn field_in(v: Value, name: text) -> Value {
+  match v {
+    object(fields) {
+      let found = fields[name] else internal
+      return found
+    }
+    else { fail internal }
+  }
+}
+
+fn tag_in(v: Value) -> Tag {
+  match v {
+    tagged(tag) { return tag }
+    else { fail internal }
+  }
+}
+
+fn is_text(v: Value) -> bool {
+  match v {
+    string(s) { return true }
+    else { return false }
+  }
+}
+
+fn is_list(v: Value) -> bool {
+  match v {
+    items(xs) { return true }
+    else { return false }
+  }
+}
+
+fn is_below(a: Value, b: Value) -> bool {
+  return if is_text(a) then text_in(a) < text_in(b) else int_in(a) < int_in(b)
+}
+
+fn result_of(op: Op, a: Value, b: Value) -> Value {
+  match op {
+    plus {
+      if is_text(a) {
+        return string(text_in(a) + text_in(b))
+      }
+      return if is_list(a) then items(list_in(a) + list_in(b)) else number(int_in(a) + int_in(b))
+    }
+    minus { return number(int_in(a) - int_in(b)) }
+    times { return number(int_in(a) * int_in(b)) }
+    divide { return if b == number(0) then stopped(broken("division_by_zero")) else number(int_in(a) / int_in(b)) }
+    modulo { return if b == number(0) then stopped(broken("division_by_zero")) else number(int_in(a) % int_in(b)) }
+    equal { return truth(a == b) }
+    unequal { return truth(a != b) }
+    less { return truth(is_below(a, b)) }
+    at_most { return truth(not is_below(b, a)) }
+    more { return truth(is_below(b, a)) }
+    at_least { return truth(not is_below(a, b)) }
+    both { return b }
+    either { return b }
+  }
+}
+
+fn texts(xs: [text]) -> Value {
+  return items([string(x) for x in xs])
+}
+
+fn run_builtin(name: text, args: [Value]) -> Value {
+  let a = args[0] else internal
+  let b = args[1] ?? nothing
+  let c = args[2] ?? nothing
+  if name == "len" {
+    return number(if is_text(a) then len(text_in(a)) else if is_list(a) then len(list_in(a)) else len(map_in(a)))
+  }
+  if name == "slice" {
+    return if is_text(a) then string(slice(text_in(a), int_in(b), int_in(c))) else items(slice(list_in(a), int_in(b), int_in(c)))
+  }
+  if name == "put" {
+    if not is_list(a) {
+      return entries(put(map_in(a), b, c))
+    }
+    if int_in(b) < 0 or int_in(b) >= len(list_in(a)) {
+      return stopped(broken("no_such_element"))
+    }
+    return items(put(list_in(a), int_in(b), c))
+  }
+  if name == "keys" { return items(keys(map_in(a))) }
+  if name == "values" { return items(values(map_in(a))) }
+  if name == "contains" { return truth(contains(text_in(a), text_in(b))) }
+  if name == "range" { return items([number(i) for i in range(int_in(a), int_in(b))]) }
+  if name == "min" { return number(min(int_in(a), int_in(b))) }
+  if name == "max" { return number(max(int_in(a), int_in(b))) }
+  if name == "abs" { return number(abs(int_in(a))) }
+  if name == "reverse" { return items(reverse(list_in(a))) }
+  if name == "distinct" { return items(distinct(list_in(a))) }
+  if name == "words" { return texts(words(text_in(a))) }
+  if name == "split" { return texts(split(text_in(a), text_in(b))) }
+  if name == "join" { return string(join([text_in(x) for x in list_in(a)], text_in(b))) }
+  if name == "trim" { return string(trim(text_in(a))) }
+  if name == "lower" { return string(lower(text_in(a))) }
+  if name == "upper" { return string(upper(text_in(a))) }
+  if name == "starts_with" { return truth(starts_with(text_in(a), text_in(b))) }
+  if name == "replace" { return string(replace(text_in(a), text_in(b), text_in(c))) }
+  if name == "parse_int" {
+    let n = parse_int(text_in(a))
+    return if n == none then nothing else number(n ?? 0)
+  }
+  require name == "str" else internal
+  match a {
+    number(n) { return string(str(n)) }
+    string(s) { return a }
+    truth(yes) { return string(str(yes)) }
+    tagged(tag) { return string(tag.name) }
+    else { fail internal }
+  }
+}
+
+# The values as `items`, or the first stop among them
+fn eval_all(p: Program, env: {text: Value}, es: [Expr]) -> Value {
+  var out: [Value] = []
+  for e in es {
+    let v = eval(p, env, e)
+    if is_stopped(v) {
+      return v
+    }
+    out += [v]
+  }
+  return items(out)
+}
+
+# `[value for loop]`, but no more than `most` values
+fn collect(p: Program, env: {text: Value}, loop: Loop, value: Expr, most: int) -> Value {
+  let source = eval(p, env, loop.of)
+  if is_stopped(source) {
+    return source
+  }
+  var out: [Value] = []
+  for item in list_in(source) {
+    let inner = put(env, loop.name, item)
+    let cond = eval(p, inner, loop.cond ?? truth_literal(true))
+    if is_stopped(cond) {
+      return cond
+    }
+    if cond == truth(true) {
+      let v = eval(p, inner, value)
+      if is_stopped(v) {
+        return v
+      }
+      out += [v]
+      if len(out) == most {
+        break
+      }
+    }
+  }
+  return items(out)
+}
+
+# The largest number of values that `collect` can be asked for
+fn no_limit() -> int {
+  return -1
+}
+
+# A value with its sort key, which is a number or a text
+record Keyed { value: Value, number: int, word: text }
+
+fn sorted_items(p: Program, env: {text: Value}, loop: Loop, keys: [SortKey]) -> Value {
+  var found = collect(p, env, loop, variable(loop.name), no_limit())
+  for k in reverse(keys) {  # sorting is stable, so the first key goes last
+    if is_stopped(found) {
+      return found
+    }
+    var ranked: [Keyed] = []
+    for item in list_in(found) {
+      let by_value = eval(p, put(env, loop.name, item), k.key)
+      match by_value {
+        number(n) { ranked += [Keyed { value: item, number: n, word: "" }] }
+        string(s) { ranked += [Keyed { value: item, number: 0, word: s }] }
+        truth(b) { ranked += [Keyed { value: item, number: if b then 1 else 0, word: "" }] }
+        stopped(how) { return by_value }
+        else { fail internal }
+      }
+    }
+    found = items(if k.down then [r.value for r in ranked by r.number desc, r.word desc] else [r.value for r in ranked by r.number, r.word])
+  }
+  return found
+}
+
+fn eval_fold(kind: text, xs: [Value]) -> Value {
+  if kind == "any" { return truth(xs != []) }
+  if kind == "count" { return number(len(xs)) }
+  if kind == "sum" { return number(sum(int_in(x) for x in xs)) }
+  if xs == [] { return nothing }
+  let first = xs[0] else internal
+  if kind == "find" { return first }
+  if is_text(first) {
+    let word = if kind == "min" then min(text_in(x) for x in xs) else max(text_in(x) for x in xs)
+    return string(word ?? "")
+  }
+  let n = if kind == "min" then min(int_in(x) for x in xs) else max(int_in(x) for x in xs)
+  return number(n ?? 0)
+}
+
+fn eval(p: Program, env: {text: Value}, e: Expr) -> Value {
+  match e {
+    variable(name) { return env[name] ?? tagged(Tag { name: name, parts: [] }) }
+    literal(v, type) { return v }
+    field(of, name) {
+      let v = eval(p, env, of)
+      return if is_stopped(v) then v else field_in(v, name)
+    }
+    apply(name, args) {
+      let got = eval_all(p, env, args)
+      if is_stopped(got) {
+        return got
+      }
+      match p.fns[name] {
+        some(f) { return run_fn(p, f, list_in(got)) }
+        none { return if name in p.builtins then run_builtin(name, list_in(got)) else tagged(Tag { name: name, parts: list_in(got) }) }
+      }
+    }
+    binary(op, left, right) {
+      let a = eval(p, env, left)
+      if is_stopped(a) or op == both and a == truth(false) or op == either and a == truth(true) {
+        return a
+      }
+      let b = eval(p, env, right)
+      return if is_stopped(b) then b else result_of(op, a, b)
+    }
+    index(of, key) {
+      let v = eval(p, env, of)
+      if is_stopped(v) {
+        return v
+      }
+      let k = eval(p, env, key)
+      if is_stopped(k) {
+        return k
+      }
+      if is_text(v) {
+        let c = text_in(v)[int_in(k)]
+        return if c == none then nothing else string(c ?? "")
+      }
+      return (if is_list(v) then list_in(v)[int_in(k)] else map_in(v)[k]) ?? nothing
+    }
+    fallback(left, right) {
+      let v = eval(p, env, left)
+      return if v == nothing then eval(p, env, right) else v
+    }
+    choice(cond, yes, no) {
+      let c = eval(p, env, cond)
+      return if is_stopped(c) then c else eval(p, env, if bool_in(c) then yes else no)
+    }
+    build(name, given) {
+      var fields: {text: Value} = {}
+      for g in given {
+        let v = eval(p, env, g.value)
+        if is_stopped(v) {
+          return v
+        }
+        fields[g.name] = v
+      }
+      return object(fields)
+    }
+    inverse(of) {
+      let v = eval(p, env, of)
+      return if is_stopped(v) then v else truth(not bool_in(v))
+    }
+    list_of(parts) { return eval_all(p, env, parts) }
+    member(item, of) {
+      let got = eval_all(p, env, [item, of])
+      if is_stopped(got) {
+        return got
+      }
+      let v = list_in(got)[0] else internal
+      let xs = list_in(got)[1] else internal
+      return truth(if is_list(xs) then v in list_in(xs) else v in map_in(xs))
+    }
+    map_of(pairs) {
+      var out: {Value: Value} = {}
+      for x in pairs {
+        let got = eval_all(p, env, [x.key, x.value])
+        if is_stopped(got) {
+          return got
+        }
+        let k = list_in(got)[0] else internal
+        out[k] = list_in(got)[1] ?? nothing
+      }
+      return entries(out)
+    }
+    each(value, loop, keys) {
+      if keys == [] {
+        return collect(p, env, loop, value, no_limit())
+      }
+      let found = sorted_items(p, env, loop, keys)
+      if is_stopped(found) {
+        return found
+      }
+      return collect(p, env, Loop { name: loop.name, of: literal(found, plain(any_kind)), cond: none }, value, no_limit())
+    }
+    map_each(key, value, loop) {
+      let found = collect(p, env, loop, list_of([key, value]), no_limit())
+      if is_stopped(found) {
+        return found
+      }
+      return entries({list_in(x)[0] ?? nothing: list_in(x)[1] ?? nothing for x in list_in(found)})
+    }
+    fold(kind, loop, value) {
+      let found = collect(p, env, loop, value, if kind == "any" or kind == "find" then 1 else no_limit())
+      return if is_stopped(found) then found else eval_fold(kind, list_in(found))
+    }
+  }
+}
+
+fn run_fn(p: Program, f: Fn, args: [Value]) -> Value {
+  let env = {f.names[i] ?? "": args[i] ?? nothing for i in range(0, len(args))}
+  let done = run(p, env, env, f.body)
+  for rule in f.ensures where not is_stopped(done.value) {
+    let holds = eval(p, put(env, "result", done.value), rule)
+    if holds != truth(true) {
+      return if is_stopped(holds) then holds else stopped(broken("ensures"))
+    }
+  }
+  return done.value
+}
+
+enum How { onward, broke, skipped, finished }
+
+# How a block was left, with the variables as they are then, or with the result of the function
+record Flow { how: How, now: {text: Value}, value: Value }
+
+fn finish(v: Value) -> Flow {
+  return Flow { how: finished, now: {}, value: v }
+}
+
+# The names that a block declares vanish after it.
+fn flow(how: How, outer: {text: Value}, now: {text: Value}) -> Flow {
+  let kept = if len(now) == len(outer) then now else {k: now[k] ?? nothing for k in keys(outer)}
+  return Flow { how: how, now: kept, value: nothing }
+}
+
+# Runs a block that starts with the variables `inner` and is part of one that knows the names in `outer`.
+fn run(p: Program, outer: {text: Value}, inner: {text: Value}, body: [Stmt]) -> Flow {
+  var now = inner
+  for s in body {
+    match s {
+      declare(name, changes, type, value, otherwise) {
+        let v = eval(p, now, value)
+        if is_stopped(v) {
+          return finish(v)
+        }
+        if v == nothing and otherwise != none {
+          return finish(stopped(failed(otherwise ?? "")))
+        }
+        now[name] = v
+      }
+      assign(name, value) {
+        let v = eval(p, now, value)
+        if is_stopped(v) {
+          return finish(v)
+        }
+        now[name] = v
+      }
+      branch(cond, yes, no) {
+        let c = eval(p, now, cond)
+        if is_stopped(c) {
+          return finish(c)
+        }
+        let done = run(p, now, now, if bool_in(c) then yes else no)
+        if done.how != onward {
+          return if done.how == finished then done else flow(done.how, outer, done.now)
+        }
+        now = done.now
+      }
+      cases(value, arms) {
+        let v = eval(p, now, value)
+        if is_stopped(v) {
+          return finish(v)
+        }
+        let on_optional = all a in arms: a.name in ["some", "none", "else"]
+        let tag = if not on_optional then tag_in(v) else Tag { name: if v == nothing then "none" else "some", parts: [v] }
+        let arm = find(a in arms where a.name == tag.name or a.name == "else") else internal
+        var start = now
+        for i in range(0, len(arm.binds)) {
+          start[arm.binds[i] ?? ""] = tag.parts[i] ?? nothing
+        }
+        let done = run(p, now, start, arm.body)
+        if done.how != onward {
+          return if done.how == finished then done else flow(done.how, outer, done.now)
+        }
+        now = done.now
+      }
+      repeat(cond, again) {
+        while true {
+          let c = eval(p, now, cond)
+          if is_stopped(c) {
+            return finish(c)
+          }
+          if not bool_in(c) {
+            break
+          }
+          let done = run(p, now, now, again)
+          if done.how == finished {
+            return done
+          }
+          now = done.now
+          if done.how == broke {
+            break
+          }
+        }
+      }
+      go_through(loop, again) {
+        let found = collect(p, now, loop, variable(loop.name), no_limit())
+        if is_stopped(found) {
+          return finish(found)
+        }
+        for item in list_in(found) {
+          let done = run(p, now, put(now, loop.name, item), again)
+          if done.how == finished {
+            return done
+          }
+          now = done.now
+          if done.how == broke {
+            break
+          }
+        }
+      }
+      give(value) { return finish(eval(p, now, value)) }
+      stop(code) { return finish(stopped(failed(code))) }
+      leave { return flow(broke, outer, now) }
+      skip_on { return flow(skipped, outer, now) }
+    }
+  }
+  return flow(onward, outer, now)
+}
+
+# Computes an expression such as `total([1, 2])` with the declarations in `source`.
+fn evaluate(source: text, expression: text) -> Value {
+  let p = parse(source)
+  require check(p) else internal
+  let ts = tokenize(expression)
+  let e = expr_at(ts, 0)
+  require skip(ts, e.at) == len(ts) - 1 else bad_syntax
+  let type = type_of(p, {}, e.node, none)
+  return eval(p, {}, e.node)
+}

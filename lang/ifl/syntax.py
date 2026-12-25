@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from textwrap import dedent
 from textwrap import indent as shift
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 from .values import parse_type, show_type
 
@@ -49,7 +49,7 @@ class SyntaxProblem(Exception):
 
 
 def tokenize(source: str) -> list[tuple[str, str, int, int]]:
-    """(kind, text, line, offset). Line ends inside ( ) and [ ] do not count."""
+    """(kind, text, line, offset). Line ends and comments inside ( ) and [ ] do not count."""
     tokens, line, depth = [], 1, 0
     for match in _TOKEN.finditer(source):
         kind, text = match.lastgroup, match.group()
@@ -61,17 +61,19 @@ def tokenize(source: str) -> list[tuple[str, str, int, int]]:
             if depth <= 0:
                 tokens.append(("nl", "\n", line, match.start()))
             line += 1
-        elif kind != "ws":
+        elif kind != "ws" and (kind != "comment" or depth <= 0):
             tokens.append((kind, text, line, match.start()))
     end = len(source)
     return [*tokens, ("nl", "\n", line, end), ("end", "", line, end), ("end", "", line, end)]
 
 
 class Parser:
-    def __init__(self, source: str) -> None:
+    def __init__(self, source: str, taken: Iterable[str] = ()) -> None:
         self.source, self.tokens = source, tokenize(source)
         self.i = 0
         self.notes: list[str] = []
+        #: names in use in the routine being parsed: those from outside this text, and where its body starts
+        self.taken, self.start = set(taken), 0
 
     # -- tokens
     @property
@@ -141,8 +143,23 @@ class Parser:
             if self.accept(close):
                 return out
             out.append(item())
-            if not (self.accept(",") or self.tok[0] in ("nl", "comment") or self.peek(close)):
-                raise self.error(f"expected ',' or {close!r}, found {self.found()}")
+            self.separator(close)
+
+    def separator(self, close: str) -> None:
+        start = self.i
+        self.wrap()
+        if not (self.accept(",") or self.i > start or self.peek(close)):
+            raise self.error(f"expected ',' or {close!r}, found {self.found()}")
+
+    def once(self, items: Iterable[tuple]) -> list[tuple]:
+        """Items that start with a name, or with the key of a map. (Two equal keys are
+        constants: a key that uses a variable contains its position.)"""
+        out: dict[Any, tuple] = {}
+        for item in items:
+            if item[0] in out:
+                raise self.error(f"{item[0] if isinstance(item[0], str) else show(item[0])} is given twice")
+            out[item[0]] = item
+        return list(out.values())
 
     # -- expressions, loosest binding first
     def expr(self) -> Expr:
@@ -253,7 +270,7 @@ class Parser:
                     return self.aggregate(text, pos) if text in AGGREGATES else self.applied(text, pos)
                 if text[0].isupper() and self.peek("{"):
                     self.i += 1
-                    return ("record", text, tuple(self.items("}", self.pair)), pos)
+                    return ("record", text, tuple(self.once(self.items("}", self.pair))), pos)
                 return ("name", text, pos)
         self.i -= 1
         raise SyntaxProblem(f"expected an expression, found {self.found()}", line)
@@ -307,7 +324,7 @@ class Parser:
             self.wrap()
             self.expect("]")
             return ("each", first, var, source, cond, tuple(keys))
-        self.accept(",")
+        self.separator("]")
         return ("list", (first, *self.items("]", self.expr)))
 
     def sort_key(self) -> tuple[Expr, bool]:
@@ -322,15 +339,16 @@ class Parser:
         self.wrap()
         if self.accept("}"):
             return ("map", ())
-        first = pair()
+        first, end = pair(), self.i
         self.wrap()
         if self.accept("for"):
             tail = self.tail()
             self.wrap()
             self.expect("}")
             return ("map_each", *first, *tail)
-        self.accept(",")
-        return ("map", (first, *self.items("}", pair)))
+        self.i = end
+        self.separator("}")
+        return ("map", tuple(self.once([first, *self.items("}", pair)])))
 
     def type(self) -> str:
         """Collect a type's tokens; `values.parse_type` does the parsing."""
@@ -361,18 +379,27 @@ class Parser:
             if self.tok[0] == "end":
                 raise self.error("missing '}'")
             note, line = self.take_notes(), self.line
+            short = self.peek("return") and self.tokens[self.i + 1][1] in ("insert", "call")
+            self.i += short
             stmt = {"line": line, **self.statement()}
             if note:
                 stmt["note"] = note
             body.append(stmt)
+            if short:  # `return insert ...` is `let result = insert ...`, `return result`
+                stmt["name"] = self.fresh("result")
+                body.append({"line": line, "do": "return", "value": stmt["name"]})
             self.end_line()
+
+    def fresh(self, name: str) -> str:
+        used = self.taken | {token[1] for token in self.tokens[self.start : self.i]}
+        return next(n for n in (name, *(f"{name}{i}" for i in range(2, len(used) + 3))) if n not in used)
 
     def value(self) -> str:
         return show(self.expr())
 
     def args(self) -> dict[str, str]:
         self.expect("(")
-        return {key: show(value) for key, value, _ in self.items(")", self.pair)}
+        return {key: show(value) for key, value, _ in self.once(self.items(")", self.pair))}
 
     def statement(self) -> Stmt:
         line = self.line
@@ -393,7 +420,7 @@ class Parser:
         if self.accept("insert"):
             table = self.name("a table")
             self.expect("{")
-            return {"do": "insert", "table": table, "values": {k: show(v) for k, v, _ in self.items("}", self.pair)}}
+            return {"do": "insert", "table": table, "values": {k: show(v) for k, v, _ in self.once(self.items("}", self.pair))}}
         if self.accept("call"):
             return {"do": "call", "op": self.name("an operation"), "args": self.args()}
         if self.accept("require"):
@@ -468,8 +495,12 @@ class Parser:
             self.skip()
             if self.accept("}"):
                 return out
+            if out and out[-1]["case"] == "else":
+                raise self.error("`else` must be the last case")
+            if self.peek("else") and what == "an outcome":
+                raise self.error("`perform` has no `else`: write out every outcome, and `unknown`")
             case: dict[str, Any] = {"case": self.name(what)}
-            if self.accept("("):
+            if case["case"] != "else" and self.accept("("):
                 case["binds"] = self.items(")", self.name)
             self.accept("->")
             out.append({**case, "body": self.block()})
@@ -494,7 +525,7 @@ class Parser:
 
     def params(self) -> dict[str, str]:
         self.expect("(")
-        return dict(self.items(")", self.typed))
+        return dict(self.once(self.items(")", self.typed)))
 
     def alternatives(self, separator: str, what: str) -> list[str]:
         out = [self.name(what)]
@@ -512,10 +543,10 @@ class Parser:
         kind, name = WORDS[word], self.name()
         if word == "enum":
             self.expect("{")
-            return kind, name, {"variants": dict(self.items("}", self.variant))}
+            return kind, name, {"variants": dict(self.once(self.items("}", self.variant)))}
         if word == "record":
             self.expect("{")
-            return kind, name, {"fields": dict(self.items("}", self.typed))}
+            return kind, name, {"fields": dict(self.once(self.items("}", self.typed)))}
         if word == "table":
             return kind, name, self.table()
         if word == "invariant":
@@ -542,6 +573,7 @@ class Parser:
             elif self.accept("ensures"):
                 decl.setdefault("ensures", []).append(self.value())
             else:
+                self.taken, self.start = set(decl["params"]), self.i
                 return kind, name, {**decl, "body": self.block()}
 
     def variant(self) -> tuple[str, dict[str, str]]:
@@ -588,8 +620,9 @@ def parse_expr(text: str) -> Expr:
     return node
 
 
-def parse_statements(text: str) -> list[Stmt]:
-    parser = Parser("{\n" + text + "\n}")
+def parse_statements(text: str, taken: Iterable[str] = ()) -> list[Stmt]:
+    """`taken`: the names that the routine around them already uses."""
+    parser = Parser("{\n" + text + "\n}", taken)
     out = parser.block()
     if parser.tok[0] not in ("nl", "end"):
         raise parser.error(f"unexpected {parser.found()}")

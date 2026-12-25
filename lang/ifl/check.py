@@ -332,10 +332,19 @@ class Compiler:
             result = result([t for t, _ in got])
         if name == "len" and got[0][0][0] not in ("list", "map", "text"):
             raise self.bad(f"len needs a list, map or text, not {show_type(got[0][0])}")
+        if name == "slice" and got[0][0][0] not in ("list", "text"):
+            raise self.bad(f"slice needs a list or text, not {show_type(got[0][0])}" + self.unwrap(got[0][0]))
+        if name == "str" and not self.plain(got[0][0]):
+            raise self.bad(f"str needs an int, text, bool, reference or plain enum, not {show_type(got[0][0])}" + self.unwrap(got[0][0]))
         if None in result:
             raise self.bad(f"{name}: the key or value does not fit {show_type(got[0][0])}" + self.unwrap(got[0][0]))
         self.now.partial |= name == "put" and result[0] == "list"
         return result, head + ", ".join(code for _, code in got) + ")"
+
+    def plain(self, type_: Type) -> bool:
+        """Is the value one word or number, so that it has an obvious text?"""
+        enum = self.p["enums"].get(type_[1]) if type_[0] == "named" else None
+        return type_[0] in ("int", "text", "bool", "ref") or bool(enum) and not any(enum["variants"].values())
 
     def x_record(self, node: Expr, scope: Scope, want: Type | None) -> tuple[Type, str]:
         _, name, pairs, pos = node
@@ -354,7 +363,9 @@ class Compiler:
             codes[key] = code
         if missing := set(fields) - {k for k, _, _ in pairs}:
             raise self.bad(f"{name} needs {', '.join(sorted(missing))}")
-        return ("named", name), f"S[{name!r}]({', '.join(codes[f] for f in fields)})"
+        if list(codes) == list(fields):
+            return ("named", name), f"S[{name!r}]({', '.join(codes.values())})"
+        return ("named", name), f"S[{name!r}](**{{{', '.join(f'{k!r}: {code}' for k, code in codes.items())}}})"  # evaluated as written
 
     def common(self, nodes: Iterable[Expr], scope: Scope, want: Type | None, what: str) -> tuple[Type, list[str]]:
         """Check several expressions that must agree on one type."""
@@ -447,6 +458,7 @@ class Compiler:
     def bind(self, scope: Scope, name: str, type_: Type) -> Scope:
         if name in scope:
             raise self.bad(f"{name!r} is already in use here; choose another name")
+        self.vars.discard(name)  # an earlier block may have had a `var` of this name
         return {**scope, name: type_}
 
     def each(self, var: str, source: Expr, cond: Expr | None, scope: Scope) -> tuple[Scope, Type, str]:
@@ -596,16 +608,17 @@ class Compiler:
         return [f"db.write({table!r}, {row}, {name!r}, {value})"]
 
     def arguments(self, stmt: Stmt, owner: str, params: dict[str, str], scope: Scope) -> str:
-        given, codes = stmt["args"], []
+        given, codes = stmt["args"], {}
         for name in given:
             self.member(owner, name, params, "parameter")
             self.use((owner, name), given, name, -1)
         if missing := [n for n in params if n not in given]:
             raise self.bad(f"{owner} needs {', '.join(missing)}")
-        for name, type_ in params.items():
-            code = self.typed(given, name, self.known(type_), scope)[1]
-            codes.append(f"{name!r}: {code}" if stmt["do"] == "perform" else code)  # calls go by position
-        return ", ".join(codes)
+        for name in given:  # evaluated in the order they are written
+            codes[name] = self.typed(given, name, self.known(params[name]), scope)[1]
+        if stmt["do"] == "perform":
+            return ", ".join(f"{name!r}: {code}" for name, code in codes.items())
+        return ", ".join(codes.values() if list(codes) == list(params) else (f"{pyname(n)}={code}" for n, code in codes.items()))
 
     def s_call(self, stmt: Stmt, scope: Scope) -> list[str]:
         self.changes("run an operation")
@@ -710,6 +723,12 @@ class Compiler:
         lines, here, seen, temp = [], self.here, [], f"m{self.temps}"
         for case in stmt["cases"]:
             self.here, name, binds = here, case["case"], case.get("binds", [])
+            if name == "else" and stmt["do"] == "match":  # the parser sees to it that it is the last one
+                if set(names) <= set(seen):
+                    self.problem(f"`else` can never run: every case of {what} is written out")
+                lines += ["else:" if lines else "if True:", *self.block(case["body"], scope)]
+                seen = list(names)
+                continue
             if name not in names or name in seen:
                 self.problem(f"{what} has no other {name!r}" + ("" if name in seen else self.hint(name, names)))
                 continue
@@ -740,7 +759,8 @@ class Compiler:
             raise self.bad(f"match needs an enum or a value that may be none, not {show_type(type_)}")
         variants = {v: [self.known(t) for t in f.values()] for v, f in self.p["enums"][type_[1]]["variants"].items()}
         for case in stmt["cases"]:
-            self.use((type_[1], case["case"]), case, "case")
+            if case["case"] != "else":
+                self.use((type_[1], case["case"]), case, "case")
         return [first, *self.cases(stmt, variants, type_[1], scope, lambda m, n: f"variant({m}) == {n!r}")]
 
     def s_perform(self, stmt: Stmt, scope: Scope) -> list[str]:

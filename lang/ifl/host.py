@@ -24,7 +24,7 @@ def compile_program(program: Program) -> tuple[App, Compiler]:
     exec(compile(compiled.source, "<ifl>", "exec", dont_inherit=True), names)  # noqa: S102 - our own output
 
     def entry(fn: Any) -> Any:
-        return lambda world, **args: fn(world, **{pyname(k): v for k, v in args.items()})
+        return lambda world, /, **args: fn(world, **{pyname(k): v for k, v in args.items()})
 
     def routines(kind: str) -> dict[str, Any]:
         return {n: (program[kind][n]["params"], entry(fn)) for n, fn in names[kind.upper()].items()}

@@ -177,6 +177,14 @@ def _locate(p: Program, at: str) -> tuple[dict[str, Any], list[Stmt], int]:
 # -- edits
 
 
+def _names(routine: dict[str, Any]) -> set[str]:
+    """What a routine calls its values."""
+    names = {*routine["params"]}
+    for stmt in walk(routine["body"]):
+        names.update([stmt.get("name", "")], *(case.get("binds", ()) for case in stmt.get("cases", ())))
+    return names
+
+
 def _add(p: Program, edit: dict[str, Any]) -> None:
     found = parse_declarations(edit["content"])
     if not found:
@@ -191,7 +199,7 @@ def _add(p: Program, edit: dict[str, Any]) -> None:
 def _replace(p: Program, edit: dict[str, Any]) -> None:
     if "/" in edit["at"]:
         op, body, i = _locate(p, edit["at"])
-        new = parse_statements(edit["content"])
+        new = parse_statements(edit["content"], _names(op))
         if len(new) == 1:
             new[0]["id"] = body[i]["id"]
         body[i : i + 1] = new
@@ -243,9 +251,9 @@ def _fill(p: Program, edit: dict[str, Any]) -> None:
     hole = Compiler(p).holes.get(name)
     if hole is None:
         raise EditError(f"there is no open decision ?{name}" + Compiler.hint(name, Compiler(p).holes))
-    _, body, i = _locate(p, hole.where)
+    op, body, i = _locate(p, hole.where)
     if hole.type is None:
-        body[i : i + 1] = parse_statements(text or edit["content"])
+        body[i : i + 1] = parse_statements(text or edit["content"], _names(op))
         return assign_ids(p)
     inner = f"({show(parse_expr(text or edit['content']))})"
 
@@ -270,7 +278,7 @@ def _delete(p: Program, edit: dict[str, Any]) -> None:
 def _insert(offset: int) -> Any:
     def edit_(p: Program, edit: dict[str, Any]) -> None:
         op, body, i = _locate(p, edit["at"])
-        body[i + offset : i + offset] = parse_statements(edit["content"])
+        body[i + offset : i + offset] = parse_statements(edit["content"], _names(op))
         assign_ids(p)
 
     return edit_
@@ -284,11 +292,12 @@ def _append(p: Program, edit: dict[str, Any]) -> None:
         _, parent, i = _locate(p, path)
         stmt = parent[i]
         if "cases" in stmt and branch and branch not in blocks(stmt):
-            stmt["cases"].append({"case": branch, "body": []})
+            last = len(stmt["cases"]) - ("else" in blocks(stmt))  # a new case goes before `else`
+            stmt["cases"].insert(last, {"case": branch, "body": []})
         if branch not in blocks(stmt):
             raise EditError(f"{path} has no branch {branch!r} (it has {', '.join(blocks(stmt)) or 'none'})")
         body = blocks(stmt)[branch]
-    body += parse_statements(edit["content"])
+    body += parse_statements(edit["content"], _names(_routine(p, path.partition("/")[0])))
     assign_ids(p)
 
 

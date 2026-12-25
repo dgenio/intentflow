@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from ifl.__main__ import build, guarded
 from ifl.edit import EditError, apply, parse_edits, references
 from ifl.host import compile_program
 from ifl.project import Project, semantic_diff
@@ -128,6 +129,38 @@ def test_ids_survive_edits_elsewhere_and_replacement():
     assert strip(again) == strip(parse_program(SOURCE))
 
 
+SHAPES = """
+enum Shape { circle(r: int), square(side: int), empty }
+table T { n: int }
+fn size(s: Shape) -> int {
+  match s {
+    circle(r) { return r }
+    else { return 0 }
+  }
+}
+operation make(n: int) -> ref T {
+  let result = insert T { n: n }
+  return result
+}
+"""
+
+
+def test_else_can_be_addressed_and_stays_the_last_case():
+    old = parse_program(SHAPES)
+    new = edited(SHAPES, "before size/s3\n  require true else odd\nappend size/s1.empty\n  return 1\nrename Shape.circle disc\n")
+    assert "    empty {\n      return 1\n    }\n    else {\n      require true else odd\n" in print_program(new)
+    diff = semantic_diff(old, new)
+    assert "in s1.else: require true else odd" in diff
+    assert "in s1.empty: return 1" in diff
+    short = "fn f(x: int?) -> int {\n match x { none { return 0 } }\n}"
+    assert "    else {\n      return 2\n" in print_program(edited(short, "append f/s1.else\n  return 2\n"))
+
+
+def test_return_insert_in_an_edit_takes_a_free_name():
+    program = edited(SHAPES, "replace make/s2\n  return insert T { n: n + 1 }\n")
+    assert "  let result2 = insert T { n: n + 1 }\n  return result2\n" in print_program(program)
+
+
 def test_diff_shows_renames_moves_and_statement_changes():
     old = parse_program(SOURCE)
     new, problems = apply(
@@ -192,3 +225,33 @@ def test_command_line_and_mcp_agree(project):
     assert replies[2]["result"]["content"][0]["text"] == cli("deps", "refund")
     assert replies[3]["result"]["isError"]
     assert replies[4]["result"]["content"][0]["text"] == cli("show", "cancel")
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("divide", "division by zero"),
+        ("replace_at", "there is no element 5 in a list of 1"),
+        ("grow", "violated ensures of grow result > 1"),
+        ("deep", "recursion too deep"),
+        ("endless", "did not finish within the step budget"),
+        ("pay", "unexpected effect Pay(n=1)"),
+    ],
+)
+def test_an_error_in_the_program_is_one_readable_line(tmp_path, name, expected):
+    (tmp_path / "program.ifl").write_text("""
+effect Pay(n: int) -> ok
+fn divide() -> int { return 1 / 0 }
+fn replace_at() -> [int] { var xs = [1]
+  xs[5] = 1
+  return xs }
+fn grow() -> int ensures result > 1 { return 1 }
+fn deep() -> int { return 1 + deep() }
+fn endless() -> int { while true { } }
+operation pay() can Pay { perform Pay(n: 1) { ok { } unknown { } } }
+""")
+    ask = build().parse_args
+    assert guarded(ask(["-C", str(tmp_path), "call", name])) == (False, expected)
+    steps = json.dumps([{"call": name, "args": {}}])
+    ok, text = guarded(ask(["-C", str(tmp_path), "run", steps]))
+    assert (ok, text.splitlines()[0]) == (False, f"step 1 {name}(): {expected}")

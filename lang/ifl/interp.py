@@ -6,7 +6,7 @@ inputs, so a mistake in either shows up as a disagreement."""
 from __future__ import annotations
 
 import operator
-from typing import Any
+from typing import Any, Iterator
 
 from .check import Compiler
 from .host import compile_program
@@ -116,9 +116,10 @@ class Interpreter:
             return _OPS[op](go(node[2]), go(node[3]))
         return self.loop(w, node, env)
 
-    def envs(self, w: World, var: str, source: Expr, cond: Expr | None, env: Env) -> list[Env]:
+    def envs(self, w: World, var: str, source: Expr, cond: Expr | None, env: Env) -> Iterator[Env]:
+        """One at a time: `any`, `all` and `find` do not look further than they have to."""
         inner = ({**env, var: item} for item in self.expr(w, source, env))
-        return [e for e in inner if cond is None or self.expr(w, cond, e)]
+        return (e for e in inner if cond is None or self.expr(w, cond, e))
 
     def loop(self, w: World, node: Expr, env: Env) -> Any:
         kind = node[0]
@@ -128,7 +129,7 @@ class Interpreter:
             _, value, var, source, cond, keys = node
             found = self.envs(w, var, source, cond, env)
             for key, desc in reversed(keys):
-                found.sort(key=lambda e: self.expr(w, key, e), reverse=desc)
+                found = sorted(found, key=lambda e: self.expr(w, key, e), reverse=desc)
             return tuple(self.expr(w, value, e) for e in found)
         if kind == "map_each":
             _, key, value, var, source, cond = node
@@ -137,12 +138,12 @@ class Interpreter:
         _, var, source, cond, value = node
         found = self.envs(w, var, source, cond, env)
         if kind == "count":
-            return len(found)
+            return sum(1 for _ in found)
         if kind == "any":
-            return bool(found)
+            return any(True for _ in found)
         if kind == "find":
-            return found[0][var] if found else None
-        values = [self.expr(w, value, e) for e in found]
+            return next((e[var] for e in found), None)
+        values = (self.expr(w, value, e) for e in found)
         return sum(values) if kind == "sum" else (min if kind == "min" else max)(values, default=None)
 
     def block(self, w: World, body: list[Stmt], env: Env) -> None:
@@ -198,7 +199,7 @@ class Interpreter:
         return False
 
     def cases(self, w: World, s: Stmt, name: str, values: Any, env: Env) -> None:
-        case = next(c for c in s["cases"] if c["case"] == name)
+        case = next(c for c in s["cases"] if c["case"] in (name, "else"))  # `else` is the last one
         inner = {**env, **dict(zip(case.get("binds", []), values))}
         try:
             self.block(w, case["body"], inner)
@@ -245,7 +246,7 @@ class Interpreter:
         elif do == "match":
             value = self.text(w, s, "value", env)
             names = {c["case"] for c in s["cases"]}
-            if names <= {"some", "none"}:
+            if names <= {"some", "none", "else"}:
                 self.cases(w, s, "none" if value is None else "some", [value], env)
             else:
                 self.cases(w, s, variant(value), () if isinstance(value, str) else value, env)
@@ -310,7 +311,7 @@ def interpreted(program: Program) -> App:
     run = Interpreter(program, compiled, app)
 
     def routine(kind: str, name: str) -> Any:
-        return lambda world, **args: run.call(world, kind, name, args)
+        return lambda world, /, **args: run.call(world, kind, name, args)
 
     for kind in ("functions", "operations"):
         known = getattr(app, kind)

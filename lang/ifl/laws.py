@@ -13,7 +13,7 @@ from random import Random
 from typing import Any, Callable, Iterator
 
 from .values import Map, encode, parse_type
-from .world import App, Fail, Script, Undecided, Violation, run_call
+from .world import App, Fail, Script, Undecided, Violation, explain, run_call
 
 Args = dict[str, Any]
 Samples = dict[str, list]
@@ -148,7 +148,7 @@ def test_law(app: App, name: str, samples: Samples) -> Verdict:
         except Violation as exc:
             return "broken", f"{exc.name}: {exc.detail}"
         except Exception as exc:  # noqa: BLE001 - an error in the program is a finding
-            return "broken", f"{type(exc).__name__}: {exc}"
+            return "broken", explain(exc)
 
     found, open_ = inputs(app, params, samples, name, applies), None
     for i, args in enumerate(found, 1):
@@ -172,7 +172,7 @@ def result(app: App, name: str, args: Args) -> Any:
     except Violation as exc:
         return f"violates {exc.name}"
     except Exception as exc:  # noqa: BLE001
-        return f"{type(exc).__name__}: {exc}"
+        return explain(exc)
 
 
 @dataclass

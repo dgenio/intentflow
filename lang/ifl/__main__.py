@@ -14,7 +14,7 @@ from .interp import interpreted
 from .project import Project
 from .syntax import Program, SyntaxProblem, parse_program, print_program
 from .values import encode
-from .world import Fail, Script, Undecided, run_call, run_scenario
+from .world import Fail, Script, Undecided, Violation, explain, run_call, run_scenario
 
 
 def build() -> argparse.ArgumentParser:
@@ -114,6 +114,8 @@ def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
             return False, f"fails {exc.code}"
         except Undecided:
             return False, stopped(program, args.name, values)
+        except (Violation, Exception) as exc:  # noqa: BLE001 - reported, not swallowed
+            return False, explain(exc)
     if args.command == "run":
         seen: dict[str, Any] = {}
         app.invariants["_"] = lambda world: bool(seen.update(world.state) or True)
