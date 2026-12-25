@@ -43,7 +43,7 @@ from source) and the result JSON, so anyone can run it. It detects a record
 edited after it was sealed. It does **not** re-run the checks: a recorded
 ``pass`` is taken as recorded. Whoever can produce a chain from scratch (any
 author of an unsigned record, or the key holder of a signed one) can produce a
-consistent false record. See ``CLAIMS.md`` and ``evaluation/``.
+consistent false record. See ``CLAIMS.md``.
 """
 
 from __future__ import annotations

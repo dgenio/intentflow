@@ -20,6 +20,9 @@ a false record written by whoever produced it. See
 - **[Language reference](language-reference.md)** — every section, statement
   form, and diagnostic.
 - **[Embedding](embedding.md)** — drive IntentFlow from Python.
+- **[Evaluation](https://github.com/dgenio/intentflow/tree/main/evaluation)** —
+  one refund scenario against plain Python: IntentFlow got 15 of 24 decisions
+  right, 111 lines of plain Python got all 24.
 - **[Ecosystem — where IntentFlow fits](ecosystem.md)** — how it relates to
   orchestration frameworks, guardrails, and policy engines.
 
