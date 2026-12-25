@@ -1,0 +1,375 @@
+{
+ "original": {
+  "rows": [
+   {
+    "distinct": 40,
+    "in_training": 0,
+    "bytes": [
+     479,
+     225,
+     188,
+     204
+    ]
+   },
+   {
+    "distinct": 40,
+    "in_training": 0,
+    "bytes": [
+     560,
+     240,
+     328,
+     208
+    ]
+   }
+  ],
+  "table": "1202531608a94809"
+ },
+ "challenge": {
+  "seeds": 200,
+  "table_bytes": {
+   "one byte per operation": 0,
+   "packed operations": 0,
+   "learned pairs": 8,
+   "learned pairs, shortest parse": 8,
+   "learned pairs or packed, one bit in the count": 8,
+   "pairs chosen after seeing both families": 8,
+   "pairs chosen blind": 8,
+   "arithmetic coding, order 0": 7,
+   "arithmetic coding, order 1": 63,
+   "deflate, 64 bytes of training programs": 64,
+   "deflate, all training programs": 1330
+  },
+  "bytes": {
+   "one byte per operation": [
+    [
+     479.415,
+     478.26,
+     480.53
+    ],
+    [
+     560.0,
+     560.0,
+     560.0
+    ]
+   ],
+   "packed operations": [
+    [
+     226.18,
+     225.715,
+     226.64
+    ],
+    [
+     240.0,
+     240.0,
+     240.0
+    ]
+   ],
+   "learned pairs": [
+    [
+     187.42,
+     186.975,
+     187.86
+    ],
+    [
+     322.465,
+     321.21,
+     323.685
+    ]
+   ],
+   "learned pairs, shortest parse": [
+    [
+     187.42,
+     186.975,
+     187.86
+    ],
+    [
+     322.465,
+     321.21,
+     323.685
+    ]
+   ],
+   "learned pairs or packed, one bit in the count": [
+    [
+     187.05,
+     186.61,
+     187.485
+    ],
+    [
+     248.0,
+     248.0,
+     248.0
+    ]
+   ],
+   "pairs chosen after seeing both families": [
+    [
+     202.64,
+     202.365,
+     202.925
+    ],
+    [
+     208.0,
+     208.0,
+     208.0
+    ]
+   ],
+   "pairs chosen blind": [
+    [
+     235.36,
+     233.255,
+     237.385
+    ],
+    [
+     263.1,
+     260.01,
+     266.3
+    ]
+   ],
+   "arithmetic coding, order 0": [
+    [
+     220.03,
+     219.585,
+     220.485
+    ],
+    [
+     251.73,
+     251.32,
+     252.175
+    ]
+   ],
+   "arithmetic coding, order 1": [
+    [
+     208.585,
+     208.125,
+     209.015
+    ],
+    [
+     413.44,
+     412.425,
+     414.56
+    ]
+   ],
+   "deflate, 64 bytes of training programs": [
+    [
+     418.845,
+     417.44,
+     420.34
+    ],
+    [
+     571.35,
+     568.745,
+     574.06
+    ]
+   ],
+   "deflate, all training programs": [
+    [
+     1599.475,
+     1597.495,
+     1601.38
+    ],
+    [
+     1801.415,
+     1798.685,
+     1803.9
+    ]
+   ]
+  },
+  "without_table": {
+   "one byte per operation": [
+    [
+     479.415,
+     478.26,
+     480.53
+    ],
+    [
+     560.0,
+     560.0,
+     560.0
+    ]
+   ],
+   "packed operations": [
+    [
+     226.18,
+     225.715,
+     226.64
+    ],
+    [
+     240.0,
+     240.0,
+     240.0
+    ]
+   ],
+   "learned pairs": [
+    [
+     179.42,
+     178.975,
+     179.86
+    ],
+    [
+     314.465,
+     313.21,
+     315.685
+    ]
+   ],
+   "learned pairs, shortest parse": [
+    [
+     179.42,
+     178.975,
+     179.86
+    ],
+    [
+     314.465,
+     313.21,
+     315.685
+    ]
+   ],
+   "learned pairs or packed, one bit in the count": [
+    [
+     179.05,
+     178.61,
+     179.485
+    ],
+    [
+     240.0,
+     240.0,
+     240.0
+    ]
+   ],
+   "pairs chosen after seeing both families": [
+    [
+     194.64,
+     194.365,
+     194.925
+    ],
+    [
+     200.0,
+     200.0,
+     200.0
+    ]
+   ],
+   "pairs chosen blind": [
+    [
+     227.36,
+     225.255,
+     229.385
+    ],
+    [
+     255.1,
+     252.01,
+     258.3
+    ]
+   ],
+   "arithmetic coding, order 0": [
+    [
+     213.03,
+     212.585,
+     213.485
+    ],
+    [
+     244.73,
+     244.32,
+     245.175
+    ]
+   ],
+   "arithmetic coding, order 1": [
+    [
+     145.585,
+     145.125,
+     146.015
+    ],
+    [
+     350.44,
+     349.425,
+     351.56
+    ]
+   ],
+   "deflate, 64 bytes of training programs": [
+    [
+     354.845,
+     353.44,
+     356.34
+    ],
+    [
+     507.35,
+     504.745,
+     510.06
+    ]
+   ],
+   "deflate, all training programs": [
+    [
+     277.595,
+     276.885,
+     278.28
+    ],
+    [
+     479.535,
+     478.02,
+     481.165
+    ]
+   ]
+  },
+  "floor": [
+   78,
+   60
+  ],
+  "learned_beats_packed": [
+   200,
+   0
+  ],
+  "learned_beats_order1_with_model": 200,
+  "learned_beats_order1_without": 0,
+  "shift_penalty": {
+   "wider field": [
+    80.0,
+    80.0,
+    80.0
+   ],
+   "table": [
+    8.0,
+    8.0,
+    8.0
+   ],
+   "saved by pairs": [
+    -5.535,
+    -6.79,
+    -4.315
+   ]
+  },
+  "programs_to_pay_back": [
+   6.918,
+   6.819,
+   7.007
+  ],
+  "bytes_saved_per_program_by_training_size": {
+   "1": [
+    -0.461,
+    -0.507,
+    -0.414
+   ],
+   "2": [
+    0.19,
+    0.137,
+    0.244
+   ],
+   "5": [
+    0.981,
+    0.949,
+    1.009
+   ],
+   "10": [
+    1.108,
+    1.09,
+    1.126
+   ],
+   "30": [
+    1.139,
+    1.122,
+    1.157
+   ],
+   "120": [
+    1.169,
+    1.154,
+    1.185
+   ]
+  }
+ }
+}
