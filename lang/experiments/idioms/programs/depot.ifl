@@ -1,0 +1,80 @@
+# A parcel depot: couriers bring parcels, people collect them.
+enum ParcelStatus { expected, stored, collected, returned }
+
+table Shelf { code: text, room: int }
+
+table Parcel {
+  label: text
+  shelf: ref Shelf
+  status: ParcelStatus = expected
+  flow status: expected -> stored, stored -> collected, stored -> returned
+}
+
+# Fees that a courier has earned.
+table Courier { name: text, fees: int = 0 }
+
+fn taken(shelf: ref Shelf) -> int {
+  return count(p in Parcel where p.shelf == shelf and p.status == stored)
+}
+
+operation hire(name: text) -> ref Courier {
+  let added = insert Courier { name: name }
+  return added
+}
+
+operation add_shelf(code: text, room: int) -> ref Shelf {
+  require room > 0 else bad_room
+  let added = insert Shelf { code: code, room: room }
+  return added
+}
+
+# A label that is known already is the same parcel.
+operation announce(label: text, shelf: ref Shelf) -> ref Parcel {
+  let known = find(p in Parcel where p.label == label)
+  match known {
+    some(p) {
+      return p
+    }
+    none {
+    }
+  }
+  let added = insert Parcel { label: label, shelf: shelf }
+  return added
+}
+
+# Puts a parcel on its shelf. Returns the room that is left there.
+operation store(courier: ref Courier, parcel: ref Parcel) -> int {
+  require parcel.status == expected else bad_status
+  require taken(parcel.shelf) < parcel.shelf.room else full
+  parcel.status = stored
+  courier.fees += 1
+  return parcel.shelf.room - taken(parcel.shelf)
+}
+
+operation hand_out(parcel: ref Parcel) {
+  require parcel.status == stored else bad_status
+  parcel.status = collected
+}
+
+operation relabel_shelf(shelf: ref Shelf, code: text) {
+  shelf.code = code
+}
+
+# Pays a courier something extra. Returns the fees so far.
+operation tip(courier: ref Courier, cents: int) -> int {
+  require cents > 0 else bad_amount
+  courier.fees += cents
+  return courier.fees
+}
+
+# Sends back everything on a shelf. Returns how many parcels that were.
+operation clear_shelf(shelf: ref Shelf) -> int {
+  var sent = 0
+  for p in Parcel where p.shelf == shelf and p.status == stored {
+    p.status = returned
+    sent += 1
+  }
+  return sent
+}
+
+invariant shelves_hold: all s in Shelf: taken(s) <= s.room

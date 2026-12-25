@@ -1,0 +1,51 @@
+{
+ "seed": [
+  {
+   "call": "hire",
+   "args": {
+    "name": "cas"
+   }
+  },
+  {
+   "call": "add_shelf",
+   "args": {
+    "code": "a",
+    "room": 1
+   }
+  },
+  {
+   "call": "announce",
+   "args": {
+    "label": "p",
+    "shelf": "Shelf-1"
+   }
+  },
+  {
+   "call": "announce",
+   "args": {
+    "label": "q",
+    "shelf": "Shelf-1"
+   }
+  }
+ ],
+ "samples": {
+  "name": [
+   "dee"
+  ],
+  "code": [
+   "b"
+  ],
+  "room": [
+   1
+  ],
+  "label": [
+   "r"
+  ],
+  "cents": [
+   5
+  ]
+ },
+ "bounds": {
+  "depth": 4
+ }
+}

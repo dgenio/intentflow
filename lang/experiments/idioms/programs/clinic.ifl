@@ -1,0 +1,82 @@
+# A clinic: patients see doctors and pay their bills.
+enum VisitStatus { waiting, planned, arrived, finished, missed }
+
+table Patient { name: text, debt: int = 0 }
+
+table Doctor { name: text, slots: int }
+
+table Visit {
+  patient: ref Patient
+  doctor: ref Doctor
+  status: VisitStatus
+  flow status: waiting -> planned, planned -> arrived, arrived -> finished, waiting -> missed, planned -> missed
+}
+
+fn open_slots(doctor: ref Doctor) -> int {
+  return doctor.slots - count(v in Visit where v.doctor == doctor and v.status in [planned, arrived])
+}
+
+operation register(name: text) -> ref Patient {
+  require trim(name) != "" else bad_name
+  let added = insert Patient { name: name }
+  return added
+}
+
+operation add_doctor(name: text, slots: int) -> ref Doctor {
+  require slots >= 0 else bad_slots
+  let added = insert Doctor { name: name, slots: slots }
+  return added
+}
+
+# Without an open slot, the patient waits for one.
+operation arrange(patient: ref Patient, doctor: ref Doctor) -> ref Visit {
+  require patient.debt < 100 else in_debt
+  if open_slots(doctor) <= 0 {
+    let added = insert Visit { patient: patient, doctor: doctor, status: waiting }
+    return added
+  }
+  let added = insert Visit { patient: patient, doctor: doctor, status: planned }
+  return added
+}
+
+# Gives a visit that has not begun a slot with another doctor.
+operation move(visit: ref Visit, doctor: ref Doctor) {
+  require visit.status in [waiting, planned] else bad_status
+  require open_slots(doctor) > 0 else full
+  visit.doctor = doctor
+  visit.status = planned
+}
+
+operation arrive(visit: ref Visit) {
+  require visit.status == planned else bad_status
+  visit.status = arrived
+}
+
+operation finish(visit: ref Visit, price: int) {
+  require visit.status == arrived else bad_status
+  require price >= 0 else bad_price
+  visit.status = finished
+  visit.patient.debt += price
+}
+
+# Returns what is still to be paid.
+operation pay(patient: ref Patient, amount: int) -> int {
+  require amount > 0 else bad_amount
+  require amount <= patient.debt else too_much
+  patient.debt -= amount
+  return patient.debt
+}
+
+# Whoever has not come by now is not coming. Returns how many that were.
+operation close_day(doctor: ref Doctor) -> int {
+  var gone = 0
+  for v in Visit where v.doctor == doctor {
+    if v.status in [waiting, planned] {
+      v.status = missed
+      gone += 1
+    }
+  }
+  return gone
+}
+
+invariant no_credit: all p in Patient: p.debt >= 0

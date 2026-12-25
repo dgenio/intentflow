@@ -1,0 +1,56 @@
+# Records every change of a field in a table of old and new values.
+operation history(owner: text, field: text, log: text) {
+  let d = find(d in Decl where d.name == owner and d.kind == "table") else no_such_table
+  let f = find(p in Part where p.of == d and p.name == field) else no_such_field
+  let row = lower(owner)
+  emit add {
+    table $log { $row: ref $owner, old: $(f.type), new: $(f.type) }
+  }
+  for s in Step where s.does == "set" and s.target == field {
+    let target = slice(s.line, 0, len(split(s.line, " = ")[0] ?? "") - len(field) - 1)
+    emit before $(s.of.name)/$(s.id) {
+      let old_$(s.id) = $target.$field
+    }
+    emit after $(s.of.name)/$(s.id) {
+      if $target.$field != old_$(s.id) {
+        insert $log { $row: $target, old: old_$(s.id), new: $target.$field }
+      }
+    }
+  }
+}
+
+# A repeated request changes nothing and gets the first answer. `key`: a parameter
+# that is part of what identifies a request, or "".
+operation once(op: text, key: text) {
+  let d = find(d in Decl where d.name == op and d.kind == "operation") else no_such_operation
+  require d.returns != "" else returns_nothing
+  let parts = [p for p in Part where p.of == d]
+  let inner = op + "_once"
+  let memo = "Asked_" + op
+  let owner = [p for p in parts where p.name == key]
+  require key == "" or owner != [] else no_such_parameter
+  let params = join(["request: text"] + [p.name + ": " + p.type for p in parts], ", ")
+  let args = join([p.name + ": " + p.name for p in parts], ", ")
+  let field = join([", " + p.name + ": " + p.type for p in owner], "")
+  let same = join([" and r." + p.name + " == " + p.name for p in owner], "")
+  let kept = join([", " + p.name + ": " + p.name for p in owner], "")
+  emit rename $op $inner
+  emit replace $inner {
+    $(replace(d.code, "operation " + op + "(", "internal operation " + inner + "("))
+  }
+  emit add {
+    table $memo { request: text$field, answer: $(d.returns) }
+    operation $op($params) -> $(d.returns) {
+      match find(r in $memo where r.request == request$same) {
+        some(r) {
+          return r.answer
+        }
+        none {
+        }
+      }
+      let answer = call $inner($args)
+      insert $memo { request: request$kept, answer: answer }
+      return answer
+    }
+  }
+}

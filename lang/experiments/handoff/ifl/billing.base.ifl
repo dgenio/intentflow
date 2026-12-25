@@ -1,0 +1,8 @@
+# Shares a bill out in whole cents. What does not divide goes, one cent each, to the first ids.
+fn share_out(total: int, ids: [text]) -> {text: int} {
+  let extra = slice([i for i in ids by i], 0, total % len(ids))
+  return {i: total / len(ids) + (if i in extra then 1 else 0) for i in ids}
+}
+
+law nothing_lost(total: int, ids: [text]) where total >= 0 and ids != [] and len(distinct(ids)) == len(ids):
+  sum(share_out(total, ids)[i] ?? 0 for i in ids) == total
