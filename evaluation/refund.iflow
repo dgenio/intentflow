@@ -1,0 +1,123 @@
+# The refund scenario in SPEC.md, using IntentFlow v0 as strongly as its
+# documented features allow. Read with SPEC.md: rules 1 (upper bound), 2, 3, 5,
+# 9 and 10, and the "exactly this refund" part of 4, have no form in the language.
+#
+# Rule 4 needs two pipelines because approval cannot depend on an amount: the
+# host runs RefundWithApproval when an approval is attached, else RefundSmall.
+# `if refund == 0 block_action` is how a decision to decline stops the pipeline.
+# 0.58 is 0.6 after the runtime's fixed confidence shrinkage (0.5 + 0.8 * 0.1).
+
+goal DecideSmall {
+  objective:
+    decide whether to refund the customer, and how much
+
+  evidence:
+    require order_record
+    require refund_policy
+
+  actions:
+    allow read_order
+    allow read_policy
+
+  verify:
+    require cites_evidence
+    check amount > 0
+
+  uncertainty:
+    if refund == 0 block_action
+    if amount > 100 ask_human
+    if confidence < 0.58 ask_human
+    if missing_evidence ask_human
+    if security_risk ask_human
+
+  output:
+    refund: number
+    order: string
+    amount: number
+    currency: string
+    confidence: number
+}
+
+goal DecideLarge {
+  objective:
+    decide whether to refund the customer, and how much
+
+  evidence:
+    require order_record
+    require refund_policy
+
+  actions:
+    allow read_order
+    allow read_policy
+
+  verify:
+    require cites_evidence
+    check amount > 0
+
+  uncertainty:
+    if refund == 0 block_action
+    if confidence < 0.58 ask_human
+    if missing_evidence ask_human
+    if security_risk ask_human
+
+  output:
+    refund: number
+    order: string
+    amount: number
+    currency: string
+    confidence: number
+}
+
+goal PaySmall {
+  objective:
+    pay the decided refund and note the receipt
+
+  evidence:
+    require DecideSmall.order
+    require DecideSmall.amount
+    require refund_receipt
+
+  actions:
+    allow issue_refund
+
+  verify:
+    require cites_evidence
+
+  uncertainty:
+    if missing_evidence ask_human
+
+  output:
+    receipt: string
+}
+
+goal PayLarge {
+  objective:
+    pay the decided refund and note the receipt
+
+  evidence:
+    require DecideLarge.order
+    require DecideLarge.amount
+    require refund_receipt
+
+  actions:
+    require_approval issue_refund
+
+  verify:
+    require cites_evidence
+
+  uncertainty:
+    if missing_evidence ask_human
+
+  output:
+    receipt: string
+}
+
+pipeline RefundSmall {
+  stage DecideSmall
+  stage PaySmall
+}
+
+pipeline RefundWithApproval {
+  stage DecideLarge
+  stage PayLarge
+}
