@@ -23,7 +23,8 @@ IFLOW004   error    duplicate output field
 IFLOW005   error    invalid output type
 IFLOW006   error    conflicting action policies for the same action
 IFLOW007   warning  verification check references an unknown metric/output
-IFLOW008   warning  uncertainty condition references an unknown signal
+IFLOW008   warning  uncertainty condition references an unknown signal, or a
+                    metric that is not a declared numeric output
 IFLOW009   warning  only one evidence requirement (thin evidential basis)
 IFLOW010   warning  side-effect action allowed without approval gating
 IFLOW011   warning  overly broad action (e.g. execute_code) allowed
@@ -298,8 +299,13 @@ def _analyze_verification(
 
 
 def _analyze_uncertainty(
-    goal: Goal, source_name: str, allowed_or_gated: set[str]
+    goal: Goal,
+    source_name: str,
+    allowed_or_gated: set[str],
+    numeric_fields: set[str] | None,
 ) -> list[Diagnostic]:
+    """``numeric_fields`` is None when the output section did not lower; that is
+    reported on its own, and warning about every metric would only repeat it."""
     try:
         rules = extract_uncertainty(goal, source_name)
     except CompileError as exc:
@@ -378,6 +384,26 @@ def _analyze_uncertainty(
                     "only recorded",
                     rule.line,
                     suggestion="known signals: " + ", ".join(KNOWN_SIGNALS),
+                )
+            )
+        if (
+            condition.kind == "threshold"
+            and condition.metric != "confidence"
+            and numeric_fields is not None
+            and condition.metric not in numeric_fields
+        ):
+            diagnostics.append(
+                Diagnostic(
+                    "IFLOW008",
+                    "warning",
+                    f"uncertainty condition {condition.text!r} tests "
+                    f"{condition.metric!r}, which is neither 'confidence' nor a "
+                    "declared numeric output, so the runtime cannot evaluate it; "
+                    "with ask_human or block_action it triggers on every run, "
+                    "otherwise it is only recorded",
+                    rule.line,
+                    suggestion=f"declare '{condition.metric}: number' in the "
+                    "output section or test 'confidence'",
                 )
             )
         if action.name not in UNCERTAINTY_PRIMITIVES and action.name not in allowed_or_gated:
@@ -484,9 +510,11 @@ def analyze_goal(goal: Goal, source_name: str = "<string>") -> list[Diagnostic]:
     diagnostics.extend(_analyze_context(goal, source_name))
 
     try:
-        output_fields = set(extract_output(goal, source_name).field_names())
+        schema = extract_output(goal, source_name)
+        output_fields = set(schema.field_names())
+        numeric_fields = {f.name for f in schema.fields if f.base == "number"}
     except CompileError:
-        output_fields = set()
+        output_fields, numeric_fields = set(), None
     diagnostics.extend(_analyze_verification(goal, source_name, output_fields))
 
     try:
@@ -496,7 +524,9 @@ def analyze_goal(goal: Goal, source_name: str = "<string>") -> list[Diagnostic]:
         }
     except CompileError:
         allowed_or_gated = set()
-    diagnostics.extend(_analyze_uncertainty(goal, source_name, allowed_or_gated))
+    diagnostics.extend(
+        _analyze_uncertainty(goal, source_name, allowed_or_gated, numeric_fields)
+    )
     diagnostics.extend(_analyze_confidence_usage(goal, source_name))
 
     return sorted(diagnostics, key=lambda d: (d.line, d.code))

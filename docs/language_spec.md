@@ -266,7 +266,8 @@ Two condition forms:
 
 A condition that cannot be evaluated makes an `ask_human` or `block_action` rule
 **trigger**: the model omitted the metric or signal, reported a confidence that is
-not a number between 0 and 1, or the signal is unknown (IFLOW008). A rule with any
+not a number between 0 and 1, or the program names an unknown signal or a metric
+that is not a declared number (IFLOW008). A rule with any
 other action is recorded as not evaluable and has no effect.
 
 Actions are either built-in escalation primitives or a declared

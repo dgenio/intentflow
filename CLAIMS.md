@@ -61,7 +61,7 @@ Issue #160 reported that skipped mandatory rules once counted as success. It is 
 
 **Statement**
 
-An `uncertainty:` rule whose action is `ask_human` or `block_action` triggers when its condition cannot be evaluated: the model omitted the metric or signal, reported a confidence outside `[0, 1]` or not a number, or the program names a signal the runtime does not know. A condition or `check` that is not a comparison the language supports is a compile error.
+An `uncertainty:` rule whose action is `ask_human` or `block_action` triggers when its condition cannot be evaluated: the model omitted the metric or signal, reported a confidence outside `[0, 1]` or not a number, or the program names a signal the runtime does not know or a metric that is not a declared number. A condition or `check` that is not a comparison the language supports is a compile error.
 
 **Evidence**
 
