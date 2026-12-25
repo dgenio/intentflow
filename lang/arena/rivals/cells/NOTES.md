@@ -34,7 +34,7 @@ Checks in sequence, effects and their outcomes, one-line loops, all of the base 
 
 ## Not expressible
 
-Taking apart enum variants with fields, contracts on fns, closures. Long pure expressions stay nested inside a cell; I consider that right, given A.
+Taking apart enum variants with fields, contracts on fns, closures, ops that only other ops may call. In `inventory/`, the internal operation `finish` is therefore written out in both `ship` and `settle`: one status change and one loop each. Long pure expressions stay nested inside a cell; I consider that right, given A.
 
 ## Expectations
 

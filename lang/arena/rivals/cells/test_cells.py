@@ -14,7 +14,8 @@ from ifl.values import encode
 from ifl.world import Bounds, Crash, Fail, Script, explore, run_call, run_scenario
 
 LANG = Path(__file__).resolve().parents[3]
-PAYMENTS = Path(__file__).parent / "payments"
+HERE = Path(__file__).parent
+PAYMENTS = HERE / "payments"
 SOURCE = (PAYMENTS / "program.cells").read_text()
 CONFIG = json.loads((PAYMENTS / "explore.json").read_text())
 
@@ -43,46 +44,79 @@ def call(source, name, **args):
 # -- the port
 
 
-def test_the_port_passes_at_the_given_bounds():
-    ok, report = check_app(load(PAYMENTS), PAYMENTS)
-    assert ok, report
-    assert "7 of 7" in report
-
-
-def test_the_shared_files_are_unchanged():
-    for name in ("tests.json", "explore.json"):
-        assert (PAYMENTS / name).read_text() == (LANG / "arena" / "payments" / name).read_text()
-
-
-def test_the_port_behaves_as_the_reference_program():
+def reference(name):
     from ifl.host import compile_program
     from ifl.syntax import parse_program
 
-    reference, _ = compile_program(parse_program((LANG / "arena" / "payments" / "program.ifl").read_text()))
-    port, rng = load(PAYMENTS), random.Random(5)
-    assert port.tables == reference.tables and port.effects == reference.effects and port.flows == reference.flows
-    assert port.operations.keys() == reference.operations.keys() and port.functions.keys() == reference.functions.keys()
+    return compile_program(parse_program((LANG / "arena" / name / "program.ifl").read_text()))[0]
 
-    def step(app, state, name, args, effects):
-        params, _ = app.operations.get(name) or app.functions[name]
+
+@pytest.mark.parametrize("name, tests", [("payments", 7), ("inventory", 5)])
+def test_the_ports_pass_at_the_given_bounds_with_the_states_and_calls_of_the_originals(name, tests):
+    ok, report = check_app(load(HERE / name), HERE / name)
+    assert ok, report
+    assert f"{tests} of {tests}" in report
+    assert report == check_app(reference(name), LANG / "arena" / name)[1]
+
+
+@pytest.mark.parametrize("name", ["payments", "inventory"])
+def test_the_shared_files_are_unchanged(name):
+    for file in ("tests.json", "explore.json"):
+        assert (HERE / name / file).read_text() == (LANG / "arena" / name / file).read_text()
+
+
+class Busy(Script):
+    """A script in which another call may run while the first effect is under way."""
+
+    def __init__(self, app, outcomes, meanwhile):
+        super().__init__(outcomes)
+        self.app, self.meanwhile = app, meanwhile
+
+    def effect(self, world, effect, args):
+        said = super().effect(world, effect, args)
+        if self.meanwhile:
+            (other, given), self.meanwhile = self.meanwhile, None
+            try:
+                run_call(self.app, world.state, other, given, self)
+            except Fail:
+                pass
+        return said
+
+
+@pytest.mark.parametrize("name, no", [("payments", "declined"), ("inventory", "refused")])
+def test_the_ports_behave_as_the_originals(name, no):
+    original, port, rng, seen = reference(name), load(HERE / name), random.Random(5), set()
+    seed = json.loads((HERE / name / "explore.json").read_text())["seed"]
+    assert (port.tables, port.effects, port.flows) == (original.tables, original.effects, original.flows)
+    assert port.invariants.keys() == original.invariants.keys()
+    for kind in ("operations", "functions"):
+        assert {n: p for n, (p, _) in getattr(port, kind).items()} == {n: p for n, (p, _) in getattr(original, kind).items()}
+
+    def pick():
+        call, (params, _) = rng.choice([*port.operations.items(), *port.functions.items()])
+        values = {"int": [0, 2, 5, 9], "text": ["a@x", "b@x", "ann", " "]}
+        return call, {k: rng.choice(values.get(t) or [f"{t[4:]}-1", f"{t[4:]}-2"]) for k, t in params.items()}
+
+    def step(app, state, call, args, outcomes, meanwhile):
         try:
-            return "returned", encode(run_call(app, state, name, {k: app.schema.decode(t, args[k]) for k, t in params.items()}, Script(effects)))
+            return "returned", encode(run_call(app, state, call, args, Busy(app, outcomes, meanwhile)))
         except Fail as exc:
             return "failed", exc.code
         except Crash:
             return "crashed", None
 
-    outcomes = ["ok", "ok", "declined", "unknown:applied", "unknown:lost", "crash:applied", "crash:lost"]
-    for _ in range(150):
-        states = [port.empty_state(), reference.empty_state()]
-        for _ in range(15):
-            name, (params, _) = rng.choice([*port.operations.items(), *port.functions.items()])
-            values = {"ref Customer": ["Customer-1", "Customer-2"], "ref Payment": ["Payment-1", "Payment-2"], "int": [0, 2, 5, 9]}
-            args = {k: rng.choice(values.get(t, ["a@x", "b@x", "c"])) for k, t in params.items()}
-            effects = [rng.choice(outcomes)] if name in ("capture", "refund", "pay_out") else []
-            got = [step(app, state, name, args, effects) for app, state in zip((port, reference), states)]
-            assert got[0] == got[1]
-            assert states[0] == states[1]
+    outcomes = ["ok", "ok", "ok", no, "unknown:applied", "unknown:lost", "crash:applied", "crash:lost"]
+    for start in [[], seed] * 1000:
+        states = [port.empty_state(), original.empty_state()]
+        calls = [(x["call"], x["args"], x.get("effects", []), None) for x in start]
+        calls += [(*pick(), rng.choices(outcomes, k=2), pick() if rng.random() < 0.5 else None) for _ in range(30)]
+        for call in calls:
+            got, wanted = [step(app, state, *call) for app, state in zip((port, original), states)]
+            assert got == wanted, call
+            assert states[0] == states[1], call
+            seen.add(got if got[0] == "failed" else (call[0], got[0]))
+    codes = {c.get("else", c.get("code")) for c in read(HERE / name).values()} - {None}
+    assert seen >= {("failed", c) for c in codes} | {(n, "returned") for n in [*port.operations, *port.functions]}
 
 
 # -- planted bugs
