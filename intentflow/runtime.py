@@ -185,6 +185,7 @@ class GoalRuntime:
         trace_sink: Any | None = None,
         pre_phases: list[dict[str, Any]] | None = None,
         diagnostics: list[dict[str, Any]] | None = None,
+        pipeline_stage: dict[str, Any] | None = None,
     ) -> None:
         self.plan = plan
         self.backend = backend or SimulatedCognition()
@@ -207,6 +208,7 @@ class GoalRuntime:
         self.seed_evidence = {item["source"]: item for item in (seed_evidence or [])}
         self._printer = printer
         self.diagnostics = diagnostics or []
+        self.pipeline_stage = pipeline_stage
         self.pre_phases = pre_phases or [
             {"name": name, "status": "completed", "detail": "performed by caller"}
             for name in ("parse", "analyze", "compile")
@@ -256,15 +258,14 @@ class GoalRuntime:
                 pre["name"], Event.PHASE_STARTED, {"title": pre.get("detail", "")}
             )
             self.phases.append(dict(pre))
-        self.trace.record(
-            self.pre_phases[-1]["name"],
-            Event.RUN_STARTED,
-            {
-                "goal": self.plan["goal"],
-                "backend": self.backend.name,
-                "plan_digest": plan_digest(self.plan),
-            },
-        )
+        started: dict[str, Any] = {
+            "goal": self.plan["goal"],
+            "backend": self.backend.name,
+            "plan_digest": plan_digest(self.plan),
+        }
+        if self.pipeline_stage is not None:
+            started["pipeline"] = self.pipeline_stage
+        self.trace.record(self.pre_phases[-1]["name"], Event.RUN_STARTED, started)
         self._say(
             f"IntentFlow run: goal '{self.plan['goal']}' (backend: {self.backend.name})"
         )
@@ -1222,9 +1223,10 @@ def run_pipeline(
     """Run a compiled pipeline: stages execute in order, and each stage's
     structured outputs become addressable evidence (``Goal.field``) for
     later stages. Each stage keeps its own trace; the combined trace tags
-    every event with its stage for end-to-end auditing. Execution stops at
-    the first stage that does not complete; the pipeline takes that stage's
-    status."""
+    every event with its stage for end-to-end auditing. Each stage's
+    ``run_started`` records its position and the previous stage's chain root, so
+    a stage from another run cannot be swapped in. Execution stops at the first
+    stage that does not complete; the pipeline takes that stage's status."""
     pipeline = next(
         (p for p in document["pipelines"] if p["name"] == pipeline_name), None
     )
@@ -1236,8 +1238,9 @@ def run_pipeline(
     stage_results: list[dict[str, Any]] = []
     combined_trace: list[dict[str, Any]] = []
     status = "completed"
+    previous_root: str | None = None
 
-    for stage_name in pipeline["stages"]:
+    for index, stage_name in enumerate(pipeline["stages"], start=1):
         plan = plans[stage_name]
         seed: list[dict[str, Any]] = []
         policy = plan["evidence_policy"]
@@ -1268,6 +1271,11 @@ def run_pipeline(
             key_id=key_id,
             signers=signers,
             trace_sink=trace_sink,
+            pipeline_stage={
+                "name": pipeline_name,
+                "stage": index,
+                "previous_root": previous_root,
+            },
         )
         try:
             result = runtime.run()
@@ -1291,6 +1299,7 @@ def run_pipeline(
             status = result["status"]
         if result["status"] != "completed":
             break
+        previous_root = result["trace_chain"]["root"]
 
     return {
         "pipeline": pipeline_name,

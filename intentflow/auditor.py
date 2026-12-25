@@ -36,7 +36,8 @@ Plan-level codes cover a result that does not belong to the supplied program:
   ``docs/formats.md`` for the versioning policy);
 * ``P3`` — the trace was produced under a different plan;
 * ``P4`` — a pipeline result does not match the declared pipeline (stages
-  missing or reordered, a stage run after a failure, stage outputs swapped).
+  missing or reordered, a stage run after a failure, a stage taken from another
+  run).
 
 What this does and does not buy. The auditor needs only the plan (recompiled
 from source) and the result JSON, so anyone can run it. It detects a record
@@ -88,6 +89,25 @@ _AUDITABLE_STATUSES = frozenset(
     }
 )
 
+#: Every key the chain covers or that carries the chain. Anything else in these
+#: objects would be unprotected text next to a valid hash or signature.
+_EVENT_KEYS = frozenset({"seq", "phase", "event", "detail", "prev_hash", "hash"})
+_CHAIN_KEYS = frozenset({"algo", "length", "root", "signatures"})
+_SIGNATURE_KEYS = frozenset({"algo", "signature", "key_id", "public_key"})
+_FAILURE_KEYS = frozenset(
+    {
+        "type",
+        "message",
+        "phase",
+        "terminal_event_recorded",
+        "trace_recording_error",
+        "seal_error",
+    }
+)
+_PIPELINE_KEYS = frozenset(
+    {"pipeline", "status", "stages", "trace", "complete", "failure"}
+)
+
 #: Statuses for which the run reached verification/uncertainty phases.
 _EXECUTED_STATUSES = ("completed", "needs_human", "blocked", "failed_verification")
 
@@ -106,6 +126,15 @@ def _verification_status(statuses: Iterable[str]) -> str:
     if not values or any(status != "pass" for status in values):
         return "incomplete"
     return "passed"
+
+
+def _unknown_keys(
+    value: dict[str, Any], known: frozenset[str], code: str, what: str
+) -> list[Violation]:
+    unknown = sorted(set(value) - known)
+    if not unknown:
+        return []
+    return [Violation(code, f"{what} has fields that nothing commits to: {unknown}")]
 
 
 def _verify_hmac_signature(
@@ -210,6 +239,9 @@ def _check_trace_chain(
                 )
             )
             return violations
+        violations += _unknown_keys(
+            event, _EVENT_KEYS, "T3", f"trace event seq {event.get('seq')}"
+        )
         prev = event["hash"]
 
     if chain is None:
@@ -220,6 +252,11 @@ def _check_trace_chain(
                 Violation("T3", "trace has no seal, but a signed witness was required")
             )
     else:
+        violations += _unknown_keys(chain, _CHAIN_KEYS, "T3", "the trace seal")
+        if chain.get("algo") != "sha256-chain":
+            violations.append(
+                Violation("T3", f"unknown trace chain algorithm {chain.get('algo')!r}")
+            )
         if chain.get("root") != prev:
             violations.append(
                 Violation("T3", "sealed trace root does not match the recomputed chain")
@@ -230,6 +267,7 @@ def _check_trace_chain(
             )
         verified = 0
         for entry in chain.get("signatures", []):
+            violations += _unknown_keys(entry, _SIGNATURE_KEYS, "T3", "a signature")
             algo = entry.get("algo")
             if algo == "hmac-sha256":
                 v = _verify_hmac_signature(entry, prev, sign_key, keys)
@@ -443,13 +481,21 @@ def _check_result_binding(
                 f"the trace ended as {witnessed!r} but the result reports {status!r}",
             )
         )
-    reported_failure = result.get("failure") or {}
-    if any(
-        reported_failure.get(key) != (detail.get(key) if failed else None)
-        for key in ("type", "message", "phase")
-    ):
+    if failed:
+        reported_failure = result.get("failure") or {}
+        violations += _unknown_keys(
+            reported_failure, _FAILURE_KEYS, "R1", "the reported failure"
+        )
+        if any(
+            reported_failure.get(key) != detail.get(key)
+            for key in ("type", "message", "phase")
+        ):
+            violations.append(
+                Violation("R1", "the reported failure differs from the one in the trace")
+            )
+    elif "failure" in result or "failure_receipt" in result:
         violations.append(
-            Violation("R1", "the reported failure differs from the one in the trace")
+            Violation("R1", "the result reports a failure that is not in the trace")
         )
     expected_id = derive_trace_id(plan, terminal.get("hash", ""))
     reported_ids = (result.get("trace_id"), result.get("summary", {}).get("trace_id"))
@@ -688,7 +734,7 @@ def _check_pipeline(
     document: dict[str, Any], result: dict[str, Any]
 ) -> list[Violation]:
     """Check what no single stage can show: that these stages are the declared
-    pipeline, in order, each fed by the one before it."""
+    pipeline, in order, from one run, each fed by the one before it."""
     name = result["pipeline"]
     declared = next(
         (p["stages"] for p in document.get("pipelines", []) if p["name"] == name), None
@@ -708,6 +754,26 @@ def _check_pipeline(
     if statuses[-1] == "completed" and len(ran) < len(declared):
         violations.append(
             Violation("P4", f"stages {declared[len(ran):]} are missing from the result")
+        )
+    previous_root = None
+    for index, stage in enumerate(stages, start=1):
+        # Each stage is sealed on its own. Only this position, inside the sealed
+        # trace, says which run it was part of.
+        position = {"name": name, "stage": index, "previous_root": previous_root}
+        started = [e for e in stage.get("trace", []) if e["event"] == Event.RUN_STARTED]
+        if not started or started[0]["detail"].get("pipeline") != position:
+            violations.append(
+                Violation(
+                    "P4",
+                    f"stage {stage['goal']!r} was not recorded as stage {index} of "
+                    "this pipeline run",
+                )
+            )
+        previous_root = (stage.get("trace_chain") or {}).get("root")
+    violations += _unknown_keys(result, _PIPELINE_KEYS, "P4", "the pipeline result")
+    if any(result.get(key) != stages[-1].get(key) for key in ("complete", "failure")):
+        violations.append(
+            Violation("P4", "the pipeline reports a failure its last stage does not")
         )
     if result.get("status") != statuses[-1]:
         violations.append(

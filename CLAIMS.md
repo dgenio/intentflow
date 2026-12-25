@@ -96,7 +96,7 @@ A triggered v0 `ask_human` uncertainty action records an escalation and resolves
 
 **Statement**
 
-The first trace event records a digest of the compiled goal plan, and the terminal event records a digest of the reported result. The bundled auditor detects an edited trace, an edited result, and a result audited against a different program, as long as the editor did not recompute the chain. With a configured signature and `--require-signed`, recomputing the chain also requires the key.
+The first trace event records a digest of the compiled goal plan, and the terminal event records a digest of the reported result. In a pipeline, the first event of each stage also records its position and the chain root of the stage before. The bundled auditor detects an edited trace, an edited result, a result audited against a different program, and a pipeline stage taken from another run, as long as the editor did not recompute the chain. With a configured signature and `--require-signed`, recomputing the chain also requires the key.
 
 **Evidence**
 
@@ -107,6 +107,8 @@ The first trace event records a digest of the compiled goal plan, and the termin
 
 - witnesses in trace format 0.1 did not carry these digests. In them the outputs, status, and evidence could be edited next to a valid signature. The auditor now rejects that format (`P2`);
 - the fields of the witness file around the result (timestamp, source path, version, backend) are not covered. `audit` checks only that its `status` and `trace_id` match the result;
+- nothing covered says when a run happened. A complete, genuine record of an earlier run can be presented again as a new one;
+- some diagnostic notes inside the result are not covered. `docs/formats.md` lists them;
 - an unsigned hash chain is an integrity structure, not proof of who produced it;
 - **whoever can write a chain from scratch can write a consistent false record.** For an unsigned record that is anyone. For a signed one it is the key holder, normally the operator of the runtime being audited;
 - signatures authenticate bytes/key identity, not the truth of external evidence or correctness of the agent's reasoning.

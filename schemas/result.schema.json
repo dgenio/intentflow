@@ -45,16 +45,7 @@
           "type": "boolean",
           "description": "Present and false when status is 'failed': the run stopped on an unexpected error and the result is partial."
         },
-        "failure": {
-          "type": "object",
-          "required": ["type", "message", "phase"],
-          "description": "Present only when status is 'failed'. type, message, and phase repeat what the run_failed event records.",
-          "properties": {
-            "type": { "type": "string" },
-            "message": { "type": "string" },
-            "phase": { "type": "string" }
-          }
-        },
+        "failure": { "$ref": "#/$defs/failure" },
         "failure_receipt": {
           "type": "object",
           "description": "Present only when status is 'failed': what was captured and which checks did not run. Informative; no digest covers it."
@@ -102,8 +93,28 @@
           "type": "array",
           "items": { "$ref": "#/$defs/goalResult" }
         },
-        "trace": { "type": "array" }
-      }
+        "trace": { "type": "array" },
+        "complete": {
+          "type": "boolean",
+          "description": "Present and false when the last stage failed, as in that stage."
+        },
+        "failure": { "$ref": "#/$defs/failure" }
+      },
+      "additionalProperties": false
+    },
+    "failure": {
+      "type": "object",
+      "required": ["type", "message", "phase"],
+      "description": "Present only when status is 'failed'. type, message, and phase repeat what the run_failed event records; no digest covers the other fields. A pipeline copies it from its last stage.",
+      "properties": {
+        "type": { "type": "string" },
+        "message": { "type": "string" },
+        "phase": { "type": "string" },
+        "terminal_event_recorded": { "type": "boolean" },
+        "trace_recording_error": { "type": "string" },
+        "seal_error": { "type": "string" }
+      },
+      "additionalProperties": false
     },
     "evidenceItem": {
       "type": "object",
@@ -146,6 +157,7 @@
         "prev_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
       },
+      "additionalProperties": false,
       "allOf": [
         {
           "if": { "properties": { "event": { "const": "run_started" } } },
@@ -153,7 +165,10 @@
             "properties": {
               "detail": {
                 "required": ["plan_digest"],
-                "properties": { "plan_digest": { "$ref": "#/$defs/sha256" } }
+                "properties": {
+                  "plan_digest": { "$ref": "#/$defs/sha256" },
+                  "pipeline": { "$ref": "#/$defs/pipelinePosition" }
+                }
               }
             }
           }
@@ -173,10 +188,25 @@
         }
       ]
     },
+    "pipelinePosition": {
+      "type": "object",
+      "description": "Present when the run was a pipeline stage. Ties the separately sealed stages to one pipeline run.",
+      "required": ["name", "stage", "previous_root"],
+      "properties": {
+        "name": { "type": "string" },
+        "stage": { "type": "integer", "minimum": 1 },
+        "previous_root": {
+          "description": "Chain root of the stage before; null for the first stage.",
+          "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }]
+        }
+      },
+      "additionalProperties": false
+    },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "traceChain": {
       "type": "object",
       "required": ["algo", "length", "root", "signatures"],
+      "additionalProperties": false,
       "properties": {
         "algo": { "type": "string" },
         "length": { "type": "integer", "minimum": 0 },
@@ -187,6 +217,7 @@
           "items": {
             "type": "object",
             "required": ["algo", "signature"],
+            "additionalProperties": false,
             "properties": {
               "algo": { "type": "string", "enum": ["hmac-sha256", "ed25519"] },
               "signature": { "type": "string" },

@@ -68,6 +68,18 @@ def test_result_schema_rejects_a_bad_status() -> None:
         jsonschema.validate(result, RESULT_SCHEMA)
 
 
+def test_result_schema_rejects_fields_the_auditor_rejects() -> None:
+    document = compile_program(parse_file(ROOT / "examples" / "incident_pipeline.iflow"))
+    result = run_pipeline(document, "IncidentResponse", workspace=WORKSPACE)
+    stage = result["stages"][0]
+    for edited in (result, stage["trace"][0], stage["trace_chain"]):
+        edited["approved_by"] = "CFO"
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(result, RESULT_SCHEMA)
+        del edited["approved_by"]
+    jsonschema.validate(result, RESULT_SCHEMA)
+
+
 def test_plan_schema_rejects_unknown_top_level_key() -> None:
     document = compile_program(parse_file(EXAMPLES[0]))
     document["surprise"] = True
