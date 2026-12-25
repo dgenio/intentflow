@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from textwrap import dedent
 from textwrap import indent as shift
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 from .values import parse_type, show_type
 
@@ -72,6 +72,7 @@ class Parser:
         self.source, self.tokens = source, tokenize(source)
         self.i = 0
         self.notes: list[str] = []
+        self.head = False  #: between `for`, `if`, `while` or `match` and its block
         #: names in use in the routine being parsed: those from outside this text, and where its body starts
         self.taken, self.start = set(taken), 0
 
@@ -268,12 +269,17 @@ class Parser:
             if text not in RESERVED:
                 if self.accept("("):
                     return self.aggregate(text, pos) if text in AGGREGATES else self.applied(text, pos)
-                if text[0].isupper() and self.peek("{"):
+                if text[0].isupper() and self.peek("{") and not (self.head and self.starts_block()):
                     self.i += 1
                     return ("record", text, tuple(self.once(self.items("}", self.pair))), pos)
                 return ("name", text, pos)
         self.i -= 1
         raise SyntaxProblem(f"expected an expression, found {self.found()}", line)
+
+    def starts_block(self) -> bool:
+        """After `for x in Shelf`, a `{` begins the body, unless fields follow as in `Point { x: 1 }`."""
+        following = [t[1] for t in self.tokens[self.i + 1 : self.i + 9] if t[0] not in ("nl", "comment")]
+        return following[1:2] != [":"]
 
     def pair(self) -> tuple[str, Expr, int]:
         pos, key = self.tok[3], self.name("a field")
@@ -397,6 +403,14 @@ class Parser:
     def value(self) -> str:
         return show(self.expr())
 
+    def heading(self, parse: Callable[[], Any]) -> Any:
+        """What stands between `for`, `if`, `while` or `match` and its block."""
+        self.head = True
+        try:
+            return parse()
+        finally:
+            self.head = False
+
     def args(self) -> dict[str, str]:
         self.expect("(")
         return {key: show(value) for key, value, _ in self.once(self.items(")", self.pair))}
@@ -432,13 +446,13 @@ class Parser:
         if self.accept("if"):
             return self.conditional()
         if self.accept("for"):
-            var, source, cond = self.tail()
+            var, source, cond = self.heading(self.tail)
             stmt = {"do": "for", "name": var, "source": show(source)}
             return {**stmt, **({"where": show(cond)} if cond else {}), "body": self.block()}
         if self.accept("while"):
-            return {"do": "while", "cond": self.value(), "body": self.block()}
+            return {"do": "while", "cond": self.heading(self.value), "body": self.block()}
         if self.accept("match"):
-            return {"do": "match", "value": self.value(), "cases": self.cases("a variant")}
+            return {"do": "match", "value": self.heading(self.value), "cases": self.cases("a variant")}
         if self.accept("perform"):
             effect = self.name("an effect")
             return {"do": "perform", "effect": effect, "args": self.args(), "cases": self.cases("an outcome")}
@@ -507,7 +521,7 @@ class Parser:
             self.accept(",")
 
     def conditional(self) -> Stmt:
-        stmt: Stmt = {"do": "if", "cond": self.value(), "then": self.block(), "else": []}
+        stmt: Stmt = {"do": "if", "cond": self.heading(self.value), "then": self.block(), "else": []}
         mark = self.i
         self.skip()
         if self.accept("else"):

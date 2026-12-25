@@ -453,6 +453,32 @@ def test_projection_round_trips(path):
     assert print_program(parse_program(text)) == text
 
 
+def test_a_block_may_follow_the_name_of_a_table():
+    source = """
+    record Point { x: int }
+    table Shelf { room: int }
+    operation add(room: int) { insert Shelf { room: room } }
+    fn rooms() -> int {
+      var sum = 0
+      for s in Shelf {
+        sum = sum + s.room
+      }
+      for s in Shelf { sum = sum }
+      for p in [Point { x: 1 }, Point { x: 2 }] {
+        if p == Point { x: 2 } { sum += 100 }
+      }
+      return sum
+    }
+    """
+    program = parse_program(source)
+    assert strip(parse_program(print_program(program))) == strip(program)
+    app = compile_program(program)[0]
+    state = app.empty_state()
+    for room in (3, 4):
+        run_call(app, state, "add", {"room": room}, Script([]))
+    assert run_call(app, state, "rooms", {}, Script([])) == 107
+
+
 def random_expr(rng, depth):
     if depth == 0:
         return rng.choice([("int", rng.randrange(9)), ("name", rng.choice("ab"), 0)])
