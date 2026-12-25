@@ -1,10 +1,11 @@
 # IntentFlow Examples
 
-Five example programs ship with the repository, plus `examples/workspace/`
+Six example programs ship with the repository, plus `examples/workspace/`
 — a directory of real evidence files that the built-in read-only tools
 serve through the action gate when you pass `--workspace`.
 
-Run any of them after `pip install -e .`.
+Run any of them from a clone after `pip install .` (see the
+[quickstart](quickstart.md)); IntentFlow is not on PyPI.
 
 ## `opensource_triage.iflow` — the flagship
 

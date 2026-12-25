@@ -6,6 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+The package reports `0.7.0.dev0`. This is a development version, not a release.
+`main` had reported `0.6.0` since that tag although much had changed, so a
+witness or a bug report could not say which code produced it.
+
+### Breaking
+- **Trace format 0.2.** The first trace event records a digest of the compiled
+  plan and the terminal event a digest of the reported result. Witnesses in
+  format 0.1 are rejected with `P2`; re-run the program. `trace_id` values
+  change. See the migration note in `docs/formats.md`.
+- **`ask_human` and `block_action` rules trigger when their condition cannot be
+  evaluated**: the model omitted the metric or signal, reported a confidence that
+  is not a number in `[0, 1]`, or the program names an unknown signal. These rules
+  used to be passed over, so some runs that ended `completed` now end
+  `needs_human` or `blocked`.
+- **Malformed conditions and checks are errors** (`IFLOW020`). `if amount >
+  order_total block_action` compiled to a signal that never fired, and
+  `check amount <= order_total` to a judged rule that the simulated judge passed.
+- **Prohibitions are judged.** `fix must not include a rollback` compiled to a
+  check that the output *does* contain "rollback".
+- **`require cites_evidence` fails a result that cites only distrusted sources.**
+- **Tool handlers must return text.** Any other return value is a failed tool.
+
+### Security
+- An edited result no longer audits as conformant. Hashes and signatures covered
+  the trace events only, so outputs, status, confidence, evidence, and citations
+  could be changed next to a valid signature. New code `R1`.
+- A witness no longer audits as conformant against a different program (`P3`),
+  with missing, reordered, or altered pipeline stages (`P4`), or with required
+  evidence neither collected nor recorded as missing (`E2`).
+- `audit --require-signed` rejects trace streams, which carry no signature.
+- Still open by design: the auditor takes recorded check results as recorded, so
+  whoever can write a chain from scratch, including the key holder of a signed
+  one, can write a consistent false record. Stated in `CLAIMS.md`.
+
+### Fixed
+- A confidence outside `[0, 1]` was clamped, so a model answering `30` counted as
+  certain. Booleans, `NaN`, and infinities were accepted as numbers.
+- The model is asked for `security_risk` and `alternatives` when a rule uses
+  them. Rules tested these signals, but the prompt never mentioned them.
+- `audit` reported an honest `--trace-stream` file with several goals or a
+  pipeline as broken. Each run's chain is checked separately.
+- A malformed witness gives an error and exit code 2 instead of a traceback.
+- `run` says why evidence is missing, warns when a real backend runs without
+  `--workspace`, and mentions analyzer warnings.
+- `schemas/result.schema.json` describes failed results and the digests.
+- Install instructions and missing-dependency errors no longer point to PyPI,
+  where the package does not exist.
+- Documentation described the skipped-verification gap (#160) as open after it
+  was fixed, and claimed `must include <phrase>` was machine-checked for any
+  phrase.
+
 ### Added
 - **Docs, adoption & hygiene sweep**: `LICENSE` (MIT) plus `[project.urls]`
   and an `intentflow/py.typed` typing marker, now shipped in the built
@@ -63,7 +114,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   never logged. Procedure in `docs/trace-signing.md`.
 - **Ed25519 public-key trace signatures**: new `intentflow.signing` module
   (`sign_root`, `verify_root`, `Ed25519Signer`) behind the optional `sign`
-  extra (`pip install "intentflow[sign]"`, which adds `cryptography`). A run
+  extra (which adds `cryptography`). A run
   signed with a private key (`--sign-trace` + `IFLOW_TRACE_SIGNING_KEY`) is
   verifiable by any third party with only the **public** key
   (`IFLOW_TRACE_PUBLIC_KEY`) — no shared secret. HMAC and Ed25519 seals compose

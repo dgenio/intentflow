@@ -31,6 +31,8 @@ Before serious v1 assurance distribution, complete the bounded issues that direc
 2. #160 — mandatory verification that is skipped/unevaluable must fail closed or report explicit incompleteness;
 3. #159 — correct public assurance claims and publish a limitations/claims-to-evidence matrix.
 
+All three are closed. #160 was fixed in #176, and `CLAIMS.md` and `docs/limitations.md` are the result of #159.
+
 Other v0 work is allowed only when it is a bounded security/correctness/reliability/packaging fix or is required to keep public claims accurate.
 
 ### Deferred former v0 roadmap work

@@ -4,7 +4,17 @@ A trace is tamper-*evident* on its own: the hash chain (`trace.link_hash`) lets
 anyone recompute it and catch an edit, deletion, or reordering with no plan
 required. But the chain links live inside the trace, so a forger who edits an
 event can recompute every downstream link — the bare chain is integrity, not
-authenticity. **Sealing** the root out of band closes that gap.
+authenticity. **Sealing** the root with a key closes that gap.
+
+The first event records a digest of the compiled plan and the terminal event a
+digest of the reported result, so a signature over the root also covers which
+program ran and what the result says. (In trace format 0.1 it covered neither;
+see [`formats.md`](formats.md).)
+
+What a valid signature means: the holder of the key sealed exactly this record.
+It does not mean the record is true. The auditor does not re-run checks, so the
+key holder can sign a false record that audits as conformant. If the people you
+want to hold to account also hold the key, a signature adds nothing against them.
 
 `seal()` produces a `signatures` list over the chain root:
 
@@ -71,10 +81,10 @@ material is never echoed in output.
 HMAC verification requires sharing the signing secret — so only semi-trusted
 parties can verify. Ed25519 sealing lets a *genuinely external* party (a
 regulator, a customer, a CI system) verify a witness with only the **public**
-key, holding no secret and unable to forge.
+key, holding no secret and unable to forge a signature.
 
 Ed25519 support lives in `intentflow.signing` and needs the optional `sign`
-extra (`pip install "intentflow[sign]"`), which pulls in `cryptography`. The
+extra (`pip install ".[sign]"` in a clone), which pulls in `cryptography`. The
 core install stays dependency-free; importing `intentflow` without the extra
 works, and signing without it fails with an actionable error.
 
@@ -141,3 +151,7 @@ With `--require-signed`, a witness whose seal has no signature that verifies
 against the configured keys is a non-conformant `T3` (`"trace has no signature
 that verifies against the supplied keys, but a signed witness was required"`).
 Without the flag the historical opt-in behaviour is unchanged.
+
+A `--trace-stream` file carries no signature. Auditing one with
+`--require-signed` is an error; audit the witness from `--trace-out` or
+`--trace-dir` instead.

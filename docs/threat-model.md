@@ -11,7 +11,7 @@ built to earn.
 - **The action envelope** — the set of side-effecting actions a run is allowed
   to take (allow / deny / require-approval), declared in the `.iflow` program.
 - **The witness trace** — the hash-chained, optionally signed record of what a
-  run did, which a third party audits *without trusting the runtime*.
+  run did and reported, which can be audited later against the program.
 
 ## Trust boundaries
 
@@ -20,12 +20,15 @@ built to earn.
 | The `.iflow` program (the contract) | the run author |
 | Model output (proposals, tool requests) | **nothing** — the gate never trusts it |
 | Evidence content (logs, configs, tool output) | **no one** — untrusted input to everyone |
-| The runtime that produces the trace | the run, but **not** the auditor |
-| The auditor | verifies the witness independently |
+| The runtime that produces the trace | the run **and** the auditor, which takes recorded check results as recorded |
+| The holder of the signing key | anyone relying on a signed witness |
+| The auditor | whoever runs it; it is part of this project, not an independent implementation |
 
 The load-bearing idea: the **ActionGate never reads model output to decide
 what is allowed** (`docs/architecture.md`, "the gate never reads model
 output"). Authorization is fixed by the compiled plan before the model speaks.
+The runtime calls tools only to collect evidence. It has no step that executes an
+action the model proposes.
 
 ## Attacker stories and which layer answers them
 
@@ -38,12 +41,23 @@ output"). Authorization is fixed by the compiled plan before the model speaks.
    data in the prompt (below), verification rules, and the `distrust` stance —
    but no gate can stop a poisoned input from biasing a conclusion the model is
    allowed to reach. **Mitigated, not eliminated.**
-3. **Tampered witness** — someone edits a trace after the fact. *Answered by:*
-   the hash chain (any edit breaks a link) and optional HMAC/Ed25519 sealing;
-   `audit --require-signed` closes the drop-the-signature downgrade. See
-   `docs/trace-signing.md`. **Enforced (integrity); authenticity requires
-   signing.**
-4. **Malicious registered tool** — a tool handler itself does something harmful
+3. **Tampered witness** — someone edits a trace or the reported result after the
+   fact, or presents a witness as coming from another program. *Answered by:*
+   the hash chain (any edit breaks a link), the plan and result digests recorded
+   in it (`P3`, `R1`), and optional HMAC/Ed25519 sealing; `audit
+   --require-signed` closes the drop-the-signature downgrade. See
+   `docs/trace-signing.md`. **Enforced against anyone without the signing key,
+   and only when signatures are required.** An unsigned chain can be recomputed.
+4. **Dishonest producer** — whoever runs IntentFlow writes a consistent record of
+   a run that never happened, or marks a failed check as passed before sealing.
+   *Answered by:* nothing. The auditor does not re-run checks, and the producer
+   can compute the hashes and holds the key. **Out of scope.**
+5. **Model that withholds or garbles a safety signal** — it leaves out the
+   confidence, or reports `NaN` or `30`, to slip past a threshold. *Answered by:*
+   `ask_human` and `block_action` rules trigger when their condition cannot be
+   evaluated. A model that reports a plausible but false value still passes.
+   **Enforced for missing or malformed values only.**
+6. **Malicious registered tool** — a tool handler itself does something harmful
    when invoked. *Answered by:* nothing in IntentFlow — see non-goals. The gate
    controls *whether* a tool runs, not what a tool you registered does. **Out
    of scope.**

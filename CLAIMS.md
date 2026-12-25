@@ -33,24 +33,45 @@ For tool calls invoked through the reference `ActionGate`, actions declared deni
 
 **Assumptions / exclusions**
 
+- the v0 runtime calls tools only to collect evidence. Actions a model proposes in its output are never executed, so the gate has nothing to say about them;
 - complete mediation exists only for calls actually routed through this gate;
 - v0 does not prove that arbitrary application code, another process, or an external tool server cannot perform the same mutation outside the gate;
 - action-name authorization is not the same as exact argument/request binding.
 
-### Explicit verification failures do not resolve to `completed`
+### Failed or unevaluated verification does not resolve to `completed`
 
 **Statement**
 
-When a v0 verification check returns an explicit `fail`, the reference runtime resolves the run as `failed_verification` unless a higher-priority blocked/backend status applies.
+When a declared verification rule fails, or is skipped or cannot be evaluated, the reference runtime resolves the run as `failed_verification` unless a higher-priority status applies. The higher-priority statuses are `backend_error`, `blocked`, and `needs_human`, in that order.
 
 **Evidence**
 
 - implementation: `GoalRuntime._verify_output()` and `_resolve_status()` in `intentflow/runtime.py`;
-- bundled auditor includes status/check-consistency checks.
+- tests: `tests/test_verification_fail_closed.py`;
+- the bundled auditor checks that the status agrees with the recorded checks (`V1`, `S1`).
 
-**Known limitation**
+**Assumptions / exclusions**
 
-Issue #160 tracks the current gap where a declared mandatory check may be `skipped`/unevaluable and therefore not count as an explicit failure. Until #160 lands, do **not** interpret `verification.passed=true` as proof that every declared mandatory rule was evaluated.
+- `needs_human` outranks `failed_verification` and exits 0, so a run can escalate and also have failed a check. Read `verification.status`, not only the run status or exit code;
+- "evaluated" is not "correct". The predicate `requires_phrase` checks only that the word "rollback" appears in the output, so "no rollback is possible" passes it.
+
+Issue #160 reported that skipped mandatory rules once counted as success. It is closed.
+
+### Safety rules that cannot be evaluated trigger
+
+**Statement**
+
+An `uncertainty:` rule whose action is `ask_human` or `block_action` triggers when its condition cannot be evaluated: the model omitted the metric or signal, reported a confidence outside `[0, 1]` or not a number, or the program names a signal the runtime does not know. A condition or `check` that is not a comparison the language supports is a compile error.
+
+**Evidence**
+
+- implementation: `GoalRuntime._apply_unevaluable_rule()` in `intentflow/runtime.py`; `intentflow/compiler.py`; `intentflow/analyzer.py`;
+- tests: `tests/test_fail_closed_rules.py`.
+
+**Assumptions / exclusions**
+
+- rules with any other action are only recorded, evaluable or not;
+- a value the model does report is taken as reported. A model that states high confidence wrongly passes the threshold.
 
 ### `ask_human` does not fabricate human authority
 
@@ -68,21 +89,23 @@ A triggered v0 `ask_human` uncertainty action records an escalation and resolves
 - v0 does not currently turn uncertainty escalation into a durable suspend/resume human workflow;
 - `needs_human` is a status, not evidence that a human answered.
 
-### Trace chain detects post-hoc edits when the chain is not recomputed
+### The trace commits to the plan and the result it belongs to
 
 **Statement**
 
-The bundled trace integrity mechanism can detect changes that break the recorded hash chain. Optional configured signatures can additionally authenticate the sealed artifact under their documented key assumptions.
+The first trace event records a digest of the compiled goal plan, and the terminal event records a digest of the reported result. The bundled auditor detects an edited trace, an edited result, and a result audited against a different program, as long as the editor did not recompute the chain. With a configured signature and `--require-signed`, recomputing the chain also requires the key.
 
 **Evidence**
 
-- implementation: `intentflow/trace.py`, signing helpers, and auditor trace checks;
-- demo/tests include deliberate artifact mutation cases.
+- implementation: `plan_digest()` and `result_digest()` in `intentflow/trace.py`, signing helpers, and auditor checks `R1`, `P3`, `P4`, and `T1`–`T3`;
+- tests: `tests/test_witness_forgery.py`, `tests/test_trace_chain.py`, `tests/test_signing.py`.
 
 **Assumptions / exclusions**
 
+- witnesses in trace format 0.1 did not carry these digests. In them the outputs, status, and evidence could be edited next to a valid signature. The auditor now rejects that format (`P2`);
+- the fields of the witness file around the result (timestamp, source path, version, backend) are not covered. `audit` checks only that its `status` and `trace_id` match the result;
 - an unsigned hash chain is an integrity structure, not proof of who produced it;
-- a party able to rewrite an unsigned artifact may recompute an unsigned chain;
+- **whoever can write a chain from scratch can write a consistent false record.** For an unsigned record that is anyone. For a signed one it is the key holder, normally the operator of the runtime being audited;
 - signatures authenticate bytes/key identity, not the truth of external evidence or correctness of the agent's reasoning.
 
 ### The bundled auditor performs selected consistency/conformance checks offline
@@ -100,6 +123,8 @@ Given supported v0 plan/result artifacts, the bundled auditor can recompute and 
 
 - the v0 auditor is part of the same project and shares formats/design assumptions with the runtime;
 - it is not an organizationally or independently specified verifier implementation;
+- **it does not re-run the checks.** A recorded `pass`, confidence, or judge verdict is taken as recorded and checked only for consistency with the rest of the record;
+- auditing a `--trace-stream` file checks chain integrity and the program digest only. A stream carries no signature, so it cannot satisfy `--require-signed`. A file holding several runs has one chain per run, and a run removed from it entirely is not detected;
 - it cannot prove complete mediation, external API truth, the semantic correctness of model output, or properties for which no check is implemented.
 
 ### Core installation has no mandatory third-party runtime dependency
@@ -121,11 +146,11 @@ Some context declarations influence prompt construction and analyzer/runtime beh
 
 ### `distrust` evidence stance
 
-The stance is represented in prompt/runtime metadata, but any machine-enforcement claim must be limited to the checks actually implemented. Do not equate a prompt instruction with a formal source-trust proof.
+With `require cites_evidence`, a result whose only citations are distrusted sources fails verification. Nothing else is enforced: the stance does not check which claim each citation supports, and the rest is prompt guidance.
 
 ### Judged verification
 
-Judged rules use a model judge when configured. A judge result is a separate trust tier and is not a machine proof. Without a judge, current v0 may record a rule as skipped; #160 governs fail-closed completeness for mandatory verification.
+Judged rules use a model judge when configured. A judge result is a separate trust tier and is not a machine proof. Without a judge the rule is recorded as skipped and the run cannot complete. The simulated judge, used by default with the simulated backend, always passes, so a simulated run says nothing about judged rules.
 
 ### Confidence calibration
 

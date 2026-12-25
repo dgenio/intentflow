@@ -33,6 +33,8 @@ Before serious v1 assurance distribution:
 - #160 must fail closed or report explicit incompleteness for mandatory verification that was not evaluated;
 - #159 must correct public assurance claims and publish limitations/claims-to-evidence mapping.
 
+All three issues are closed. #160 was fixed in #176, and `CLAIMS.md` and `docs/limitations.md` are the result of #159.
+
 Historical v0 implementation is not evidence that the v1 thesis has already been validated.
 
 ## Current experiment

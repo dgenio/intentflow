@@ -110,13 +110,16 @@ def test_published_extras_only_expose_user_capabilities() -> None:
     assert all(groups[name] for name in MAINTAINER_GROUPS)
 
 
-def test_public_install_section_is_registry_first() -> None:
+def test_public_install_section_installs_from_a_clone() -> None:
+    # The package is not on PyPI, so a registry install cannot be the advice.
     readme = (ROOT / "README.md").read_text()
     install = readme.split("## Install", 1)[1].split("## Quickstart", 1)[0]
-    assert "pip install intentflow" in install
-    assert 'pip install "intentflow[openai]"' in install
-    assert 'pip install "intentflow[llm]"' in install
-    assert 'pip install "intentflow[sign]"' in install
+    assert "not on PyPI" in install
+    assert "git clone https://github.com/dgenio/intentflow" in install
+    assert "\npip install .\n" in install
+    for extra in ("openai", "llm", "sign"):
+        assert f'pip install ".[{extra}]"' in install
+        assert f"intentflow[{extra}]" not in install
     assert "pip install -e" not in install
     assert "intentflow[dev]" not in install
     assert "intentflow[docs]" not in install

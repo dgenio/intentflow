@@ -20,13 +20,13 @@ This does **not** prove complete mediation: application/tool paths outside the g
 
 Handled runs move through the reference phase machine and resolve to an explicit status such as `completed`, `needs_human`, `blocked`, `failed_validation`, `failed_verification`, or `backend_error`.
 
-An explicit verification `fail` does not silently become `completed`. **Known v0 limitation:** #160 tracks that a declared mandatory rule may currently be `skipped`/unevaluable without forcing overall verification failure. Until that is fixed, inspect individual check statuses rather than treating `verification.passed=true` as proof of complete mandatory verification.
+A verification rule that failed, was skipped, or could not be evaluated never becomes `completed`. `needs_human` outranks `failed_verification`, so read `verification.status` as well as the run status.
 
 ## 5. Treat uncertainty as visible control flow
 
 A rule such as `if confidence < 0.65 ask_human` can change the run status rather than existing only as prompt prose. v0 applies its configured deterministic confidence transformation before threshold rules fire.
 
-The current shrinkage mapping is **not** empirical evidence of statistically calibrated probability. A `needs_human` status means the run requires human review; it is not evidence that a human has answered or approved.
+The current shrinkage mapping is **not** empirical evidence of statistically calibrated probability. An `ask_human` or `block_action` rule whose condition cannot be evaluated triggers rather than being passed over. A `needs_human` status means the run requires human review; it is not evidence that a human has answered or approved.
 
 ## 6. Keep deterministic checks and judged opinions distinct
 
@@ -34,7 +34,7 @@ Machine-evaluated checks (for example schema conformance, implemented citation c
 
 A deterministic check result is evidence that the **implemented predicate** evaluated that artifact as pass/fail. It is not automatically a proof of semantic correctness, external truth, or properties the predicate does not encode.
 
-With no judge configured, judged checks are recorded as skipped rather than silently labelled as judged-pass. #160 governs the remaining overall-completeness problem for skipped mandatory rules.
+With no judge configured, judged checks are recorded as skipped rather than silently labelled as judged-pass, and the run cannot complete.
 
 ## 7. Treat the trace as an inspectable integrity record
 
