@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from intentflow.analyzer import analyze_program, errors_in, warnings_in
 from intentflow.parser import parse_file, parse_source
 
@@ -118,6 +120,26 @@ def test_unknown_uncertainty_signal_is_iflow008() -> None:
         "  output:\n    a: string\n}\n"
     )
     assert _codes(src).get("IFLOW008") == "warning"
+
+
+@pytest.mark.parametrize(
+    ("metric", "warned"),
+    [
+        ("confidense", True),  # a misspelling, found by evaluation/ (case M03)
+        ("label", True),  # declared, but not a number
+        ("confidence", False),
+        ("risk", False),
+        ("spare", False),
+    ],
+)
+def test_threshold_on_an_unusable_metric_is_iflow008(metric: str, warned: bool) -> None:
+    src = (
+        "goal G {\n  objective:\n    x\n"
+        f"  uncertainty:\n    if {metric} < 0.5 ask_human\n"
+        "  output:\n    label: string\n    risk: number\n    spare: number?\n"
+        "    confidence: number\n}\n"
+    )
+    assert ("IFLOW008" in _codes(src)) is warned
 
 
 def test_single_evidence_source_is_iflow009() -> None:

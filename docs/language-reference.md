@@ -144,7 +144,7 @@ and passed. Two tiers:
     lowered to the same check.
   - `check <metric> <op> <number>` — e.g. `check confidence >= 0.7`; `<op>` is
     one of `< <= > >= ==` and the number is not negative. `<metric>` is
-    `confidence` or a declared numeric output field (otherwise `IFLOW007`).
+    `confidence` or a numeric output field (`IFLOW007` if it is not declared).
     Anything else after `check` is an error (`IFLOW020`).
   - a rule containing the word `rollback`, e.g. `proposed fix must include
     rollback path` (the `requires_phrase` predicate). It passes if the output
@@ -178,8 +178,8 @@ Control flow for doubt. Form: `if <condition> <action>`.
   allowed/approval-gated action name, is recorded and has no effect.
 - **When a condition cannot be evaluated**, `ask_human` and `block_action` rules
   trigger. This happens when the model omits the metric or signal, when the
-  confidence is not a number between 0 and 1, and when the signal is unknown
-  (`IFLOW008`). Rules with other actions are recorded as not evaluable.
+  confidence is not a number between 0 and 1, and when the program names an
+  unknown signal or a metric that is not a declared number (`IFLOW008`). Rules with other actions are recorded as not evaluable.
 - `confidence` is the value after the runtime's fixed shrinkage transform, not
   the raw value the model reported.
 
@@ -233,7 +233,7 @@ the advisory tier (warnings + info). Codes as implemented in
 | IFLOW005 | error | output section fails to lower (malformed output) |
 | IFLOW006 | error | conflicting policies for one action (e.g. allow + deny) |
 | IFLOW007 | warning | `check` references a metric that is neither `confidence` nor a declared output field |
-| IFLOW008 | warning | uncertainty condition references an unknown signal (with `ask_human` or `block_action` the rule then triggers on every run) |
+| IFLOW008 | warning | uncertainty condition references an unknown signal, or a metric that is neither `confidence` nor a declared numeric output (with `ask_human` or `block_action` the rule then triggers on every run) |
 | IFLOW009 | warning | exactly one required evidence source (single basis) |
 | IFLOW010 | warning | an action with side effects is allowed without approval |
 | IFLOW011 | warning | an overly broad / destructive-looking action is allowed |
