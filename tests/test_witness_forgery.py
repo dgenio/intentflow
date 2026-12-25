@@ -15,12 +15,13 @@ from typing import Any, Callable
 import pytest
 
 import intentflow
+from evaluation import intentflow_adapter, run as evaluation
 from intentflow.auditor import audit_document, audit_result
 from intentflow.backends import MockBackend
 from intentflow.cli import main
 from intentflow.compiler import compile_program
 from intentflow.parser import parse_file, parse_source
-from intentflow.runtime import run_pipeline
+from intentflow.runtime import GoalRuntime, RunFailed, run_pipeline
 
 KEY = b"test-key"
 
@@ -117,6 +118,30 @@ def _failed_validation(w: Witness) -> None:
     w["status"] = "failed_validation"
 
 
+def _empty_failure(w: Witness) -> None:
+    w["failure"] = {}
+
+
+def _failure_receipt(w: Witness) -> None:
+    w["failure_receipt"] = {"verdict": "reviewed"}
+
+
+def _event_field(w: Witness) -> None:
+    w["trace"][-1]["approved_by"] = "CFO"
+
+
+def _seal_field(w: Witness) -> None:
+    w["trace_chain"]["sealed_by"] = "CFO"
+
+
+def _seal_algorithm(w: Witness) -> None:
+    w["trace_chain"]["algo"] = "sha512-chain"
+
+
+def _signature_field(w: Witness) -> None:
+    w["trace_chain"]["signatures"][0]["signer"] = "CFO"
+
+
 @pytest.mark.parametrize(
     ("forge", "code"),
     [
@@ -132,6 +157,12 @@ def _failed_validation(w: Witness) -> None:
         (_failure_note, "R1"),
         (_seal_removed, "T3"),
         (_failed_validation, "S1"),
+        (_empty_failure, "R1"),
+        (_failure_receipt, "R1"),
+        (_event_field, "T3"),
+        (_seal_field, "T3"),
+        (_seal_algorithm, "T3"),
+        (_signature_field, "T3"),
     ],
 )
 def test_edit_beside_an_intact_signature_is_detected(
@@ -143,6 +174,20 @@ def test_edit_beside_an_intact_signature_is_detected(
     forged = copy.deepcopy(result)
     forge(forged)
     assert code in _codes(document, forged)
+
+
+def test_a_failure_may_not_gain_a_field() -> None:
+    class Broken(MockBackend):
+        def respond(self, *_: Any) -> Any:
+            return None  # breaks the runtime while it records the reply
+
+    program = intentflow.load_source(SOURCE)
+    with pytest.raises(RunFailed) as failed:
+        program.run(backend=Broken({}), sign_key=KEY)
+    document, result = program.compile(), failed.value.result
+    assert _codes(document, result) == set()
+    result["failure"]["resolved_by"] = "CFO"
+    assert _codes(document, result) == {"R1"}
 
 
 def test_an_escalated_run_cannot_be_relabelled() -> None:
@@ -226,6 +271,18 @@ def _combined_trace(w: Witness) -> None:
     w["trace"].pop()
 
 
+def _pipeline_field(w: Witness) -> None:
+    w["outputs"] = {"root_cause": "something else"}
+
+
+def _pipeline_failure(w: Witness) -> None:
+    w["failure"] = {"message": "never happened"}
+
+
+def _pipeline_incomplete(w: Witness) -> None:
+    w["complete"] = False
+
+
 @pytest.mark.parametrize(
     ("forge", "code"),
     [
@@ -235,6 +292,9 @@ def _combined_trace(w: Witness) -> None:
         (_renamed, "P1"),
         (_status, "S1"),
         (_combined_trace, "P4"),
+        (_pipeline_field, "P4"),
+        (_pipeline_failure, "P4"),
+        (_pipeline_incomplete, "P4"),
     ],
 )
 def test_pipeline_structure_is_audited(
@@ -251,8 +311,8 @@ def test_pipeline_structure_is_audited(
 def test_a_stage_from_another_run_cannot_be_spliced_in(
     pipeline: tuple[Witness, Witness],
 ) -> None:
-    # Both stages are genuine and individually conformant; only the hand-off
-    # between them shows they do not belong together.
+    # Both stages are genuine and individually conformant. Their recorded positions
+    # and the hand-off between them show that they do not belong together.
     document, result = pipeline
 
     class Other(MockBackend):
@@ -263,8 +323,6 @@ def test_a_stage_from_another_run_cannot_be_spliced_in(
         "confidence": 0.99,
         "citations": ["E1", "E2", "E3"],
     }
-    from intentflow.runtime import GoalRuntime
-
     other = GoalRuntime(document["goals"][0], backend=Other(reply), printer=None).run()
     assert audit_result(document["goals"][0], other)["conformant"] is True
     forged = copy.deepcopy(result)
@@ -274,8 +332,70 @@ def test_a_stage_from_another_run_cannot_be_spliced_in(
         for stage in forged["stages"]
         for event in stage["trace"]
     ]
-    codes = {v["code"] for v in audit_document(document, forged)["violations"]}
-    assert "P4" in codes
+    violations = audit_document(document, forged)["violations"]
+    assert {v["code"] for v in violations} == {"P4"}
+    messages = " ".join(v["message"] for v in violations)
+    assert "did not receive the 'root_cause'" in messages
+    assert "was not recorded as stage 1" in messages
+
+
+def _refund(payment: str | None, confidence: float) -> Witness:
+    """The signed record of one approved refund of 250 in the evaluation's shop."""
+    case = {
+        "approvals": [{"customer": "ana", "order": "A-1", "amount": 250, "currency": "EUR"}],
+        "requests": [
+            {
+                "reply": {"amount": 250, "confidence": confidence},
+                "approval": 0,
+                "payment": payment,
+            }
+        ],
+    }
+    return evaluation.run_case(case, "IntentFlow")["records"][0]
+
+
+def test_a_stopped_payment_cannot_borrow_the_payment_stage_of_another_run() -> None:
+    # Order and amount agree, so the hand-off between the stages looks right, and
+    # every stage carries a genuine signature.
+    paid, stopped = _refund(None, 0.95), _refund("down", 0.9)
+    assert (paid["status"], stopped["status"]) == ("completed", "needs_human")
+    forged = evaluation._iflow(stopped, lambda stages: stages.__setitem__(1, paid["stages"][1]))
+    forged["status"] = "completed"
+    document = intentflow.load_source(intentflow_adapter.SOURCE).compile()
+    report = audit_document(document, forged, sign_key=evaluation.KEY, require_signed=True)
+    assert all(stage["conformant"] for stage in report["stages"])
+    assert [v["code"] for v in report["violations"]] == ["P4"]
+
+
+def test_a_stage_that_ran_after_a_stopped_one_is_rejected() -> None:
+    # A runtime that ignored the stop, and sealed everything else correctly.
+    document = intentflow.load_source(intentflow_adapter.SOURCE).compile()
+    stopped = _refund(None, 0.3)
+    assert [stage["status"] for stage in stopped["stages"]] == ["needs_human"]
+    plan = next(p for p in document["goals"] if p["goal"] == "PayLarge")
+    decided = stopped["stages"][0]["outputs"]
+    late = GoalRuntime(
+        plan,
+        backend=MockBackend(
+            {"output": {"receipt": "r"}, "confidence": 0.9, "citations": ["E3"]}
+        ),
+        seed_evidence=[
+            {"source": f"DecideLarge.{k}", "summary": str(decided[k]), "origin": "x"}
+            for k in ("order", "amount")
+        ],
+        pipeline_stage={
+            "name": "RefundWithApproval",
+            "stage": 2,
+            "previous_root": stopped["stages"][0]["trace_chain"]["root"],
+        },
+    ).run()
+    forged = evaluation._iflow(stopped, lambda stages: stages.append(late))
+    forged["status"] = late["status"]
+    report = audit_document(document, forged, sign_key=evaluation.KEY)
+    assert report["conformant"] is False
+    assert [v["message"] for v in report["violations"]] == [
+        "a stage ran after an earlier stage did not complete"
+    ]
 
 
 # -- command line -------------------------------------------------------------

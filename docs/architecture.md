@@ -97,7 +97,7 @@ It recompiles supported source and checks the invariants implemented in `intentf
 - reported status/check consistency;
 - supported format versions;
 - output-schema consistency;
-- pipeline structure: stages present, in order, and passed on unaltered.
+- pipeline structure: stages present, in order, from one run, and passed on unaltered.
 
 A conformant verdict means those bundled checks accepted the supplied artifacts under their assumptions. Because the auditor and runtime share project formats/design vocabulary, they may share conceptual defects.
 

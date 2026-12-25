@@ -12,9 +12,11 @@ witness or a bug report could not say which code produced it.
 
 ### Breaking
 - **Trace format 0.2.** The first trace event records a digest of the compiled
-  plan and the terminal event a digest of the reported result. Witnesses in
-  format 0.1 are rejected with `P2`; re-run the program. `trace_id` values
-  change. See the migration note in `docs/formats.md`.
+  plan and the terminal event a digest of the reported result. For a pipeline
+  stage the first event also records the pipeline, the stage's position, and the
+  chain root of the stage before. Witnesses in format 0.1 are rejected with `P2`;
+  re-run the program. `trace_id` values change. See the migration note in
+  `docs/formats.md`.
 - **`ask_human` and `block_action` rules trigger when their condition cannot be
   evaluated**: the model omitted the metric or signal, reported a confidence that
   is not a number in `[0, 1]`, or the program names an unknown signal. These rules
@@ -39,6 +41,8 @@ witness or a bug report could not say which code produced it.
 - **`optional Goal.field` must name an output that goal declares** if the goal
   runs earlier in the pipeline.
 - **A judge passes a rule only with JSON `true`.** `"passed": "false"` passed it.
+- **Fields that no hash covers are rejected** in trace events, the seal, a
+  reported failure, and the pipeline level of a result.
 
 ### Added
 - `evaluation/`: one refund scenario built with IntentFlow v0 and in plain
@@ -52,6 +56,9 @@ witness or a bug report could not say which code produced it.
 - A witness no longer audits as conformant against a different program (`P3`),
   with missing, reordered, or altered pipeline stages (`P4`), or with required
   evidence neither collected nor recorded as missing (`E2`).
+- A pipeline stage from another run can no longer be swapped in (`P4`). Stages are
+  sealed one by one, so a stopped payment could be shown as completed with the
+  payment stage of an earlier run, under valid signatures.
 - `audit --require-signed` rejects trace streams, which carry no signature.
 - Still open by design: the auditor takes recorded check results as recorded, so
   whoever can write a chain from scratch, including the key holder of a signed
