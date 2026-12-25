@@ -1,0 +1,26 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "unpack",
+    "args": {
+     "source": "2[a3[b]]c"
+    },
+    "returns": "abbbabbbc"
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "unpack",
+    "args": {
+     "source": "3[a"
+    },
+    "fails": "bad_input"
+   }
+  ]
+ }
+]

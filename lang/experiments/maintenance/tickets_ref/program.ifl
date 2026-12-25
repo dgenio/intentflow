@@ -1,0 +1,72 @@
+enum BookingStatus { held, paying, sold, released }
+
+table Show {
+  title: text
+  seats: int
+}
+
+table Booking {
+  show: ref Show
+  seats: int
+  status: BookingStatus = held
+  flow status: held -> paying | released, paying -> sold | held
+}
+
+effect pay(booking: ref Booking, amount: int) -> ok | declined
+
+fn free(show: ref Show) -> int {
+  return show.seats - sum(b.seats for b in Booking where b.show == show and b.status != released)
+}
+
+operation add_show(title: text, seats: int) -> ref Show {
+  require seats > 0 else bad_seats
+  let s = insert Show { title: title, seats: seats }
+  return s
+}
+
+operation book(show: ref Show, seats: int) -> ref Booking {
+  require seats > 0 else bad_seats
+  require seats <= free(show) else sold_out
+  let b = insert Booking { show: show, seats: seats }
+  return b
+}
+
+operation buy(booking: ref Booking, amount: int) can pay {
+  require booking.status == held else bad_status
+  require amount > 0 else bad_amount
+  booking.status = paying
+  perform pay(booking: booking, amount: amount) {
+    ok {
+      if booking.status == paying {
+        booking.status = sold
+      }
+    }
+    declined {
+      if booking.status == paying {
+        booking.status = held
+      }
+    }
+    unknown { }
+  }
+}
+
+operation release(booking: ref Booking) {
+  require booking.status == held else bad_status
+  booking.status = released
+}
+
+operation settle() {
+  for b in Booking where b.status == paying {
+    if any(c in pay where c.booking == b) {
+      b.status = sold
+    } else {
+      b.status = held
+    }
+  }
+}
+
+invariant never_too_many: all s in Show: free(s) >= 0
+
+invariant paid_once: all b in Booking: count(c in pay where c.booking == b) <= 1
+
+invariant sold_is_paid: all b in Booking where b.status == sold: any(c in pay where c.booking == b)

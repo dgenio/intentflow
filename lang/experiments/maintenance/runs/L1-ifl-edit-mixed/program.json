@@ -1,0 +1,692 @@
+{
+ "enums": {
+  "OrderStatus": {
+   "variants": {
+    "open": {},
+    "confirmed": {},
+    "shipping": {},
+    "shipped": {},
+    "cancelled": {}
+   },
+   "id": "d1"
+  }
+ },
+ "records": {},
+ "tables": {
+  "Product": {
+   "doc": "`stock` is what is on the shelf; `bought` is everything that ever arrived.",
+   "fields": {
+    "sku": {
+     "type": "text"
+    },
+    "price": {
+     "type": "int"
+    },
+    "stock": {
+     "type": "int",
+     "default": "0"
+    },
+    "bought": {
+     "type": "int",
+     "default": "0"
+    }
+   },
+   "id": "d2"
+  },
+  "Order": {
+   "fields": {
+    "buyer": {
+     "type": "text"
+    },
+    "status": {
+     "type": "OrderStatus",
+     "default": "open"
+    }
+   },
+   "flows": {
+    "status": [
+     [
+      "open",
+      "confirmed"
+     ],
+     [
+      "open",
+      "cancelled"
+     ],
+     [
+      "confirmed",
+      "shipping"
+     ],
+     [
+      "confirmed",
+      "cancelled"
+     ],
+     [
+      "shipping",
+      "shipped"
+     ],
+     [
+      "shipping",
+      "confirmed"
+     ]
+    ]
+   },
+   "id": "d3"
+  },
+  "Line": {
+   "doc": "One product in an order. Its quantity is reserved until the order is shipped or cancelled.",
+   "fields": {
+    "order": {
+     "type": "ref Order"
+    },
+    "product": {
+     "type": "ref Product"
+    },
+    "qty": {
+     "type": "int"
+    }
+   },
+   "id": "d4"
+  },
+  "Purchase": {
+   "doc": "Goods asked for from the supplier.",
+   "fields": {
+    "product": {
+     "type": "ref Product"
+    },
+    "qty": {
+     "type": "int"
+    },
+    "arrived": {
+     "type": "bool",
+     "default": "false"
+    }
+   },
+   "id": "d5"
+  }
+ },
+ "effects": {
+  "dispatch": {
+   "doc": "Hands an order to the carrier. Asking twice sends two parcels.",
+   "params": {
+    "order": "ref Order",
+    "address": "text"
+   },
+   "outcomes": [
+    "ok",
+    "refused"
+   ],
+   "id": "d6"
+  },
+  "buy": {
+   "doc": "Asks the supplier for goods. Asking twice buys twice.",
+   "params": {
+    "purchase": "ref Purchase",
+    "qty": "int"
+   },
+   "outcomes": [
+    "ok",
+    "refused"
+   ],
+   "id": "d7"
+  }
+ },
+ "functions": {
+  "reserved": {
+   "doc": "Reserved by orders that are not finished.",
+   "params": {
+    "product": "ref Product"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "sum(l.qty for l in Line where l.product == product and l.order.status in [open, confirmed, shipping])",
+     "id": "s1"
+    }
+   ],
+   "id": "d8",
+   "last": 1
+  },
+  "available": {
+   "params": {
+    "product": "ref Product"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "product.stock - reserved(product)",
+     "id": "s1"
+    }
+   ],
+   "id": "d9",
+   "last": 1
+  },
+  "total": {
+   "params": {
+    "order": "ref Order"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "sum(l.qty * l.product.price for l in Line where l.order == order)",
+     "id": "s1"
+    }
+   ],
+   "id": "d10",
+   "last": 1
+  },
+  "spent": {
+   "doc": "Everything a buyer has received so far, in money.",
+   "params": {
+    "buyer": "text"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "sum(total(o) for o in Order where o.buyer == buyer and o.status == shipped)",
+     "id": "s1"
+    }
+   ],
+   "id": "d11",
+   "last": 1
+  }
+ },
+ "operations": {
+  "add_product": {
+   "params": {
+    "sku": "text",
+    "price": "int"
+   },
+   "returns": "ref Product",
+   "body": [
+    {
+     "do": "require",
+     "cond": "price > 0",
+     "else": "bad_price",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "not any(p in Product where p.sku == sku)",
+     "else": "sku_taken",
+     "id": "s2"
+    },
+    {
+     "do": "insert",
+     "table": "Product",
+     "values": {
+      "sku": "sku",
+      "price": "price"
+     },
+     "name": "p",
+     "id": "s3"
+    },
+    {
+     "do": "return",
+     "value": "p",
+     "id": "s4"
+    }
+   ],
+   "id": "d12",
+   "last": 4
+  },
+  "open_order": {
+   "params": {
+    "buyer": "text"
+   },
+   "returns": "ref Order",
+   "body": [
+    {
+     "do": "require",
+     "cond": "len(trim(buyer)) > 0",
+     "else": "bad_buyer",
+     "id": "s1"
+    },
+    {
+     "do": "insert",
+     "table": "Order",
+     "values": {
+      "buyer": "buyer"
+     },
+     "name": "o",
+     "id": "s2"
+    },
+    {
+     "do": "return",
+     "value": "o",
+     "id": "s3"
+    }
+   ],
+   "id": "d13",
+   "last": 3
+  },
+  "add_line": {
+   "doc": "Adds to an open order. A product appears in an order once; adding it again raises its quantity.",
+   "params": {
+    "order": "ref Order",
+    "product": "ref Product",
+    "qty": "int"
+   },
+   "returns": "ref Line",
+   "ensures": [
+    "result.order == order and result.product == product"
+   ],
+   "body": [
+    {
+     "do": "require",
+     "cond": "order.status == open",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "qty > 0",
+     "else": "bad_quantity",
+     "id": "s2"
+    },
+    {
+     "do": "require",
+     "cond": "qty <= available(product)",
+     "else": "out_of_stock",
+     "id": "s3"
+    },
+    {
+     "do": "match",
+     "value": "find(l in Line where l.order == order and l.product == product)",
+     "cases": [
+      {
+       "case": "some",
+       "binds": [
+        "l"
+       ],
+       "body": [
+        {
+         "do": "set",
+         "row": "l",
+         "field": "qty",
+         "value": "l.qty + qty",
+         "id": "s5"
+        },
+        {
+         "do": "return",
+         "value": "l",
+         "id": "s6"
+        }
+       ]
+      },
+      {
+       "case": "none",
+       "body": [
+        {
+         "do": "insert",
+         "table": "Line",
+         "values": {
+          "order": "order",
+          "product": "product",
+          "qty": "qty"
+         },
+         "name": "l",
+         "id": "s7"
+        },
+        {
+         "do": "return",
+         "value": "l",
+         "id": "s8"
+        }
+       ]
+      }
+     ],
+     "id": "s4"
+    }
+   ],
+   "id": "d14",
+   "last": 8
+  },
+  "confirm": {
+   "params": {
+    "order": "ref Order"
+   },
+   "body": [
+    {
+     "do": "require",
+     "cond": "order.status == open",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "any(l in Line where l.order == order)",
+     "else": "empty_order",
+     "id": "s2"
+    },
+    {
+     "do": "set",
+     "row": "order",
+     "field": "status",
+     "value": "confirmed",
+     "id": "s3"
+    }
+   ],
+   "id": "d15",
+   "last": 3
+  },
+  "cancel": {
+   "params": {
+    "order": "ref Order"
+   },
+   "body": [
+    {
+     "do": "require",
+     "cond": "order.status in [open, confirmed]",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "set",
+     "row": "order",
+     "field": "status",
+     "value": "cancelled",
+     "id": "s2"
+    }
+   ],
+   "id": "d16",
+   "last": 2
+  },
+  "finish": {
+   "doc": "Takes the goods of an order off the shelf.",
+   "params": {
+    "order": "ref Order"
+   },
+   "internal": true,
+   "body": [
+    {
+     "do": "set",
+     "row": "order",
+     "field": "status",
+     "value": "shipped",
+     "id": "s1"
+    },
+    {
+     "do": "for",
+     "name": "l",
+     "source": "Line",
+     "where": "l.order == order",
+     "body": [
+      {
+       "do": "set",
+       "row": "l.product",
+       "field": "stock",
+       "value": "l.product.stock - l.qty",
+       "id": "s3"
+      }
+     ],
+     "id": "s2"
+    }
+   ],
+   "id": "d17",
+   "last": 3
+  },
+  "ship": {
+   "params": {
+    "order": "ref Order",
+    "address": "text"
+   },
+   "can": [
+    "dispatch"
+   ],
+   "body": [
+    {
+     "do": "require",
+     "cond": "order.status == confirmed",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "set",
+     "row": "order",
+     "field": "status",
+     "value": "shipping",
+     "note": "Recorded before the parcel leaves, so that nobody can send a second one.",
+     "id": "s2"
+    },
+    {
+     "do": "perform",
+     "effect": "dispatch",
+     "args": {
+      "order": "order",
+      "address": "address"
+     },
+     "cases": [
+      {
+       "case": "ok",
+       "body": [
+        {
+         "do": "if",
+         "cond": "order.status == shipping",
+         "then": [
+          {
+           "do": "call",
+           "op": "finish",
+           "args": {
+            "order": "order"
+           },
+           "id": "s5"
+          }
+         ],
+         "else": [],
+         "id": "s4"
+        }
+       ]
+      },
+      {
+       "case": "refused",
+       "body": [
+        {
+         "do": "if",
+         "cond": "order.status == shipping",
+         "then": [
+          {
+           "do": "set",
+           "row": "order",
+           "field": "status",
+           "value": "confirmed",
+           "id": "s7"
+          }
+         ],
+         "else": [],
+         "id": "s6"
+        }
+       ]
+      },
+      {
+       "case": "unknown",
+       "body": []
+      }
+     ],
+     "id": "s3"
+    }
+   ],
+   "id": "d18",
+   "last": 7
+  },
+  "restock": {
+   "params": {
+    "product": "ref Product",
+    "qty": "int"
+   },
+   "returns": "ref Purchase",
+   "can": [
+    "buy"
+   ],
+   "body": [
+    {
+     "do": "require",
+     "cond": "qty > 0",
+     "else": "bad_quantity",
+     "id": "s1"
+    },
+    {
+     "do": "insert",
+     "table": "Purchase",
+     "values": {
+      "product": "product",
+      "qty": "qty"
+     },
+     "name": "b",
+     "id": "s2"
+    },
+    {
+     "do": "perform",
+     "effect": "buy",
+     "args": {
+      "purchase": "b",
+      "qty": "qty"
+     },
+     "cases": [
+      {
+       "case": "ok",
+       "body": []
+      },
+      {
+       "case": "refused",
+       "body": [
+        {
+         "do": "fail",
+         "code": "supplier_refused",
+         "id": "s4"
+        }
+       ]
+      },
+      {
+       "case": "unknown",
+       "body": []
+      }
+     ],
+     "id": "s3"
+    },
+    {
+     "do": "return",
+     "value": "b",
+     "id": "s5"
+    }
+   ],
+   "id": "d19",
+   "last": 5
+  },
+  "receive": {
+   "doc": "The goods of a purchase have arrived.",
+   "params": {
+    "purchase": "ref Purchase"
+   },
+   "body": [
+    {
+     "do": "require",
+     "cond": "not purchase.arrived",
+     "else": "already_received",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "any(c in buy where c.purchase == purchase)",
+     "else": "never_bought",
+     "id": "s2"
+    },
+    {
+     "do": "set",
+     "row": "purchase",
+     "field": "arrived",
+     "value": "true",
+     "id": "s3"
+    },
+    {
+     "do": "set",
+     "row": "purchase.product",
+     "field": "stock",
+     "value": "purchase.product.stock + purchase.qty",
+     "id": "s4"
+    },
+    {
+     "do": "set",
+     "row": "purchase.product",
+     "field": "bought",
+     "value": "purchase.product.bought + purchase.qty",
+     "id": "s5"
+    }
+   ],
+   "id": "d20",
+   "last": 5
+  },
+  "settle": {
+   "doc": "Settles orders whose dispatch was interrupted, by asking the carrier.",
+   "params": {},
+   "body": [
+    {
+     "do": "for",
+     "name": "o",
+     "source": "Order",
+     "where": "o.status == shipping",
+     "body": [
+      {
+       "do": "if",
+       "cond": "any(c in dispatch where c.order == o)",
+       "then": [
+        {
+         "do": "call",
+         "op": "finish",
+         "args": {
+          "order": "o"
+         },
+         "id": "s3"
+        }
+       ],
+       "else": [
+        {
+         "do": "set",
+         "row": "o",
+         "field": "status",
+         "value": "confirmed",
+         "id": "s4"
+        }
+       ],
+       "id": "s2"
+      }
+     ],
+     "id": "s1"
+    }
+   ],
+   "id": "d21",
+   "last": 4
+  }
+ },
+ "invariants": {
+  "shipped_at_most_once": {
+   "expr": "all o in Order: count(c in dispatch where c.order == o) <= 1",
+   "id": "d22"
+  },
+  "shipped_means_dispatched": {
+   "expr": "all o in Order: o.status == shipped implies any(c in dispatch where c.order == o)",
+   "id": "d23"
+  },
+  "dispatched_is_never_cancelled": {
+   "expr": "all o in Order: o.status in [open, cancelled] implies not any(c in dispatch where c.order == o)",
+   "id": "d24"
+  },
+  "never_oversold": {
+   "expr": "all p in Product: reserved(p) <= p.stock",
+   "id": "d25"
+  },
+  "stock_adds_up": {
+   "expr": "all p in Product: p.stock + sum(l.qty for l in Line where l.product == p and l.order.status == shipped) == p.bought",
+   "id": "d26"
+  },
+  "one_line_per_product": {
+   "expr": "all a in Line: count(b in Line where b.order == a.order and b.product == a.product) == 1",
+   "id": "d27"
+  }
+ },
+ "last": 27
+}

@@ -1,0 +1,20 @@
+record Job { name: text, minutes: int }
+record Plan { jobs: [text], ends: int }
+record Pick { name: text, worker: int }
+
+fn assign(jobs: [Job], workers: int) -> [Plan] {
+  if workers < 1 {
+    fail no_workers
+  }
+  let by_name = [j for j in jobs by j.name]
+  let order = [j for j in by_name by j.minutes desc]
+  var ends: [int] = [0 for k in range(0, workers)]
+  var picks: [Pick] = []
+  for j in order {
+    let m = min(e for e in ends)
+    let w = find(i in range(0, workers) where (ends[i] ?? 0) == m) ?? 0
+    ends = [if k == w then (ends[k] ?? 0) + j.minutes else (ends[k] ?? 0) for k in range(0, workers)]
+    picks = picks + [Pick { name: j.name, worker: w }]
+  }
+  return [Plan { jobs: [p.name for p in picks where p.worker == w], ends: ends[w] ?? 0 } for w in range(0, workers)]
+}

@@ -1,0 +1,345 @@
+{
+ "enums": {
+  "Status": {
+   "variants": {
+    "held": {},
+    "paying": {},
+    "sold": {},
+    "released": {}
+   },
+   "id": "d1"
+  }
+ },
+ "records": {},
+ "tables": {
+  "Show": {
+   "fields": {
+    "title": {
+     "type": "text"
+    },
+    "seats": {
+     "type": "int"
+    }
+   },
+   "id": "d2"
+  },
+  "Booking": {
+   "fields": {
+    "show": {
+     "type": "ref Show"
+    },
+    "seats": {
+     "type": "int"
+    },
+    "status": {
+     "type": "Status",
+     "default": "held"
+    },
+    "tries": {
+     "type": "int",
+     "default": "0"
+    }
+   },
+   "flows": {
+    "status": [
+     [
+      "held",
+      "paying"
+     ],
+     [
+      "held",
+      "released"
+     ],
+     [
+      "paying",
+      "sold"
+     ],
+     [
+      "paying",
+      "held"
+     ]
+    ]
+   },
+   "id": "d3"
+  }
+ },
+ "effects": {
+  "pay": {
+   "params": {
+    "booking": "ref Booking",
+    "amount": "int"
+   },
+   "outcomes": [
+    "ok",
+    "declined"
+   ],
+   "id": "d4"
+  }
+ },
+ "functions": {
+  "free": {
+   "params": {
+    "show": "ref Show"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "show.seats - sum(b.seats for b in Booking where b.show == show and b.status != released)",
+     "id": "s1"
+    }
+   ],
+   "id": "d6",
+   "last": 1
+  }
+ },
+ "operations": {
+  "add_show": {
+   "params": {
+    "title": "text",
+    "seats": "int"
+   },
+   "returns": "ref Show",
+   "body": [
+    {
+     "do": "require",
+     "cond": "seats > 0",
+     "else": "bad_seats",
+     "id": "s1"
+    },
+    {
+     "do": "insert",
+     "table": "Show",
+     "values": {
+      "title": "title",
+      "seats": "seats"
+     },
+     "name": "s",
+     "id": "s2"
+    },
+    {
+     "do": "return",
+     "value": "s",
+     "id": "s3"
+    }
+   ],
+   "id": "d7",
+   "last": 3
+  },
+  "book": {
+   "params": {
+    "show": "ref Show",
+    "seats": "int"
+   },
+   "returns": "ref Booking",
+   "body": [
+    {
+     "do": "require",
+     "cond": "seats > 0",
+     "else": "bad_seats",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "free(show) >= seats",
+     "else": "sold_out",
+     "id": "s2"
+    },
+    {
+     "do": "insert",
+     "table": "Booking",
+     "values": {
+      "show": "show",
+      "seats": "seats"
+     },
+     "name": "b",
+     "id": "s3"
+    },
+    {
+     "do": "return",
+     "value": "b",
+     "id": "s4"
+    }
+   ],
+   "id": "d8",
+   "last": 4
+  },
+  "buy": {
+   "params": {
+    "booking": "ref Booking",
+    "amount": "int"
+   },
+   "can": [
+    "pay"
+   ],
+   "body": [
+    {
+     "do": "require",
+     "cond": "booking.status == held",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "amount > 0",
+     "else": "bad_amount",
+     "id": "s2"
+    },
+    {
+     "do": "set",
+     "row": "booking",
+     "field": "status",
+     "value": "paying",
+     "id": "s3"
+    },
+    {
+     "do": "set",
+     "row": "booking",
+     "field": "tries",
+     "value": "booking.tries + 1",
+     "id": "s9"
+    },
+    {
+     "do": "let",
+     "name": "mine",
+     "value": "booking.tries",
+     "id": "s10"
+    },
+    {
+     "do": "perform",
+     "effect": "pay",
+     "args": {
+      "booking": "booking",
+      "amount": "amount"
+     },
+     "cases": [
+      {
+       "case": "ok",
+       "body": [
+        {
+         "do": "if",
+         "cond": "booking.status == paying",
+         "then": [
+          {
+           "do": "set",
+           "row": "booking",
+           "field": "status",
+           "value": "sold",
+           "id": "s6"
+          }
+         ],
+         "else": [],
+         "id": "s5"
+        }
+       ]
+      },
+      {
+       "case": "declined",
+       "body": [
+        {
+         "do": "if",
+         "cond": "booking.status == paying and booking.tries == mine",
+         "then": [
+          {
+           "do": "set",
+           "row": "booking",
+           "field": "status",
+           "value": "held",
+           "id": "s8"
+          }
+         ],
+         "else": [],
+         "note": "settle may have freed the booking and a later buy may be paying now; leave that one alone",
+         "id": "s11"
+        }
+       ]
+      },
+      {
+       "case": "unknown",
+       "body": []
+      }
+     ],
+     "id": "s4"
+    }
+   ],
+   "id": "d9",
+   "last": 11
+  },
+  "release": {
+   "params": {
+    "booking": "ref Booking"
+   },
+   "body": [
+    {
+     "do": "require",
+     "cond": "booking.status == held",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "set",
+     "row": "booking",
+     "field": "status",
+     "value": "released",
+     "id": "s2"
+    }
+   ],
+   "id": "d10",
+   "last": 2
+  },
+  "settle": {
+   "params": {},
+   "body": [
+    {
+     "do": "for",
+     "name": "b",
+     "source": "Booking",
+     "where": "b.status == paying",
+     "body": [
+      {
+       "do": "if",
+       "cond": "any(p in pay where p.booking == b)",
+       "then": [
+        {
+         "do": "set",
+         "row": "b",
+         "field": "status",
+         "value": "sold",
+         "id": "s4"
+        }
+       ],
+       "else": [
+        {
+         "do": "set",
+         "row": "b",
+         "field": "status",
+         "value": "held",
+         "id": "s6"
+        }
+       ],
+       "id": "s7"
+      }
+     ],
+     "id": "s1"
+    }
+   ],
+   "id": "d11",
+   "last": 7
+  }
+ },
+ "invariants": {
+  "within_capacity": {
+   "expr": "all s in Show: sum(b.seats for b in Booking where b.show == s and b.status != released) <= s.seats",
+   "id": "d12"
+  },
+  "paid_once": {
+   "expr": "all b in Booking: count(p in pay where p.booking == b) <= 1",
+   "id": "d13"
+  },
+  "paid_is_kept": {
+   "expr": "all p in pay: p.booking.status == paying or p.booking.status == sold",
+   "id": "d14"
+  }
+ },
+ "last": 14
+}

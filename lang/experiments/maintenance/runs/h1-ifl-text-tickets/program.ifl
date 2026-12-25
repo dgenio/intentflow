@@ -1,0 +1,107 @@
+# A cinema that sells seats.
+
+table Show {
+  title: text
+  seats: int
+}
+
+enum BookingStatus { held, paying, sold, released }
+
+table Booking {
+  show: ref Show
+  seats: int
+  status: BookingStatus = held
+  inflight: bool = false           # a payment request is waiting for its answer
+  payments: int = 0                # how many times the customer was charged (at most 1)
+  flow status: held -> paying
+  flow status: paying -> sold
+  flow status: paying -> held
+  flow status: held -> released
+}
+
+effect pay(booking: ref Booking, amount: int) -> ok | declined
+effect was_paid(booking: ref Booking) -> ok | unpaid
+
+# Seats nobody holds, is paying for or has bought.
+fn reserved(show: ref Show) -> int {
+  return sum(b.seats for b in Booking where b.show == show and b.status != released)
+}
+
+fn free(show: ref Show) -> int {
+  return show.seats - reserved(show)
+}
+
+operation add_show(title: text, seats: int) -> ref Show {
+  require seats > 0 else bad_seats
+  let s = insert Show { title: title, seats: seats }
+  return s
+}
+
+operation book(show: ref Show, seats: int) -> ref Booking {
+  require seats > 0 else bad_seats
+  require free(show) >= seats else sold_out
+  let b = insert Booking { show: show, seats: seats }
+  return b
+}
+
+operation buy(booking: ref Booking, amount: int) can pay {
+  require booking.status == held else bad_status
+  require amount > 0 else bad_amount
+  booking.status = paying
+  booking.inflight = true
+  perform pay(booking: booking, amount: amount) {
+    ok {
+      booking.inflight = false
+      booking.payments = booking.payments + 1
+      if booking.status == paying {
+        booking.status = sold
+      }
+    }
+    declined {
+      booking.inflight = false
+      if booking.status == paying {
+        booking.status = held
+      }
+    }
+    unknown {
+      booking.inflight = false
+    }
+  }
+}
+
+operation release(booking: ref Booking) {
+  require booking.status == held else bad_status
+  booking.status = released
+}
+
+# Settles bookings still paying. A payment still in progress is never
+# released to held, since its money may still be taken.
+operation settle() can was_paid {
+  for b in Booking where b.status == paying {
+    perform was_paid(booking: b) {
+      ok {
+        if b.status == paying {
+          b.status = sold
+        }
+      }
+      unpaid {
+        if b.status == paying and not b.inflight {
+          b.status = held
+        }
+      }
+      unknown { }
+    }
+  }
+}
+
+# Never more seats taken than a show has.
+invariant seats_not_oversold: all s in Show: free(s) >= 0
+
+# A booking is never paid twice.
+invariant paid_at_most_once: all b in Booking: b.payments <= 1
+
+# A paid booking is sold in the end.
+invariant paid_is_sold: all b in Booking: b.payments == 0 or b.status == sold
+
+# A payment in progress belongs to a booking that is paying or was just settled as paid.
+invariant inflight_only_paying: all b in Booking: not b.inflight or b.status == paying or b.status == sold

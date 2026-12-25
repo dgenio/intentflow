@@ -1,0 +1,40 @@
+[
+  {"name": "declined payment leaves the booking held and takes no money",
+   "steps": [
+     {"call": "add_show", "args": {"title": "A", "seats": 2}, "returns": "Show-1"},
+     {"call": "book", "args": {"show": "Show-1", "seats": 2}, "returns": "Booking-1"},
+     {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["declined"],
+      "expect": {"Booking-1.status": "held"}, "applied": {"pay": 0}},
+     {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["ok"],
+      "expect": {"Booking-1.status": "sold"}, "applied": {"pay": 1}}
+   ]},
+  {"name": "a lost answer stays paying until settle finds the money taken",
+   "steps": [
+     {"call": "add_show", "args": {"title": "A", "seats": 2}},
+     {"call": "book", "args": {"show": "Show-1", "seats": 2}},
+     {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["unknown:applied"],
+      "expect": {"Booking-1.status": "paying"}, "applied": {"pay": 1}},
+     {"call": "settle", "args": {}, "expect": {"Booking-1.status": "sold"}},
+     {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "fails": "bad_status"}
+   ]},
+  {"name": "a lost answer where no money was taken settles back to held",
+   "steps": [
+     {"call": "add_show", "args": {"title": "A", "seats": 2}},
+     {"call": "book", "args": {"show": "Show-1", "seats": 2}},
+     {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["unknown:lost"],
+      "expect": {"Booking-1.status": "paying"}, "applied": {"pay": 0}},
+     {"call": "settle", "args": {}, "expect": {"Booking-1.status": "held"}}
+   ]},
+  {"name": "sold out, release frees seats, bad input refused",
+   "steps": [
+     {"call": "add_show", "args": {"title": "A", "seats": 2}},
+     {"call": "book", "args": {"show": "Show-1", "seats": 2}},
+     {"call": "book", "args": {"show": "Show-1", "seats": 1}, "fails": "sold_out"},
+     {"call": "release", "args": {"booking": "Booking-1"}},
+     {"call": "release", "args": {"booking": "Booking-1"}, "fails": "bad_status"},
+     {"call": "book", "args": {"show": "Show-1", "seats": 2}, "returns": "Booking-2"},
+     {"call": "add_show", "args": {"title": "B", "seats": 0}, "fails": "bad_seats"},
+     {"call": "book", "args": {"show": "Show-1", "seats": 0}, "fails": "bad_seats"},
+     {"call": "buy", "args": {"booking": "Booking-2", "amount": 0}, "fails": "bad_amount"}
+   ]}
+]

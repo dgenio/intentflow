@@ -1,0 +1,68 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "settle_debts",
+    "args": {
+     "expenses": [
+      {
+       "payer": "ann",
+       "amount": 90,
+       "shared_by": [
+        "ann",
+        "bob",
+        "cid"
+       ]
+      }
+     ]
+    },
+    "returns": [
+     {
+      "from_whom": "bob",
+      "to_whom": "ann",
+      "amount": 30
+     },
+     {
+      "from_whom": "cid",
+      "to_whom": "ann",
+      "amount": 30
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "settle_debts",
+    "args": {
+     "expenses": [
+      {
+       "payer": "bob",
+       "amount": 10,
+       "shared_by": [
+        "ann",
+        "cid",
+        "bob"
+       ]
+      }
+     ]
+    },
+    "returns": [
+     {
+      "from_whom": "ann",
+      "to_whom": "bob",
+      "amount": 4
+     },
+     {
+      "from_whom": "cid",
+      "to_whom": "bob",
+      "amount": 3
+     }
+    ]
+   }
+  ]
+ }
+]

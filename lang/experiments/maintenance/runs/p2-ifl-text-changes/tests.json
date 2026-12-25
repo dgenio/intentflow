@@ -1,0 +1,28 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "changes",
+    "args": {
+     "old": [
+      "a",
+      "b",
+      "c"
+     ],
+     "new": [
+      "a",
+      "c",
+      "d"
+     ]
+    },
+    "returns": [
+     "  a",
+     "- b",
+     "  c",
+     "+ d"
+    ]
+   }
+  ]
+ }
+]

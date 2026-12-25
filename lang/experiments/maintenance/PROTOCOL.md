@@ -72,3 +72,8 @@ language costs more tokens than Python; if there is a gain in correctness, compa
 - One author wrote the language, the Python library, the tasks and the judge.
 - The Python arms use our own small library, not a mature framework.
 - Two models from one vendor. Small programs (about 200 lines).
+
+---
+
+*Added after the runs:* the first threat is stated too broadly. The transcripts show that the agents of the 98 runs did
+not see that conversation; see `RESULTS.md`. Nothing above this line was changed.

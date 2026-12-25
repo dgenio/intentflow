@@ -1,0 +1,38 @@
+# Football league table: points, goal difference, goals scored, then name.
+
+record Match { home: text, away: text, home_goals: int, away_goals: int }
+
+record Stat { name: text, points: int, gd: int, gf: int }
+
+record Placed { place: int, name: text, points: int }
+
+fn teams(matches: [Match]) -> [text] {
+  return distinct([m.home for m in matches] + [m.away for m in matches])
+}
+
+fn points_for(matches: [Match], t: text) -> int {
+  return sum((if m.home_goals > m.away_goals then 3 else if m.home_goals == m.away_goals then 1 else 0) for m in matches where m.home == t) + sum((if m.away_goals > m.home_goals then 3 else if m.away_goals == m.home_goals then 1 else 0) for m in matches where m.away == t)
+}
+
+fn stat_for(matches: [Match], t: text) -> Stat {
+  let gf = sum(m.home_goals for m in matches where m.home == t) + sum(m.away_goals for m in matches where m.away == t)
+  let ga = sum(m.away_goals for m in matches where m.home == t) + sum(m.home_goals for m in matches where m.away == t)
+  return Stat { name: t, points: points_for(matches, t), gd: gf - ga, gf: gf }
+}
+
+fn stats(matches: [Match]) -> [Stat] {
+  return [stat_for(matches, t) for t in teams(matches)]
+}
+
+fn better(a: Stat, b: Stat) -> bool {
+  return a.points > b.points or (a.points == b.points and (a.gd > b.gd or (a.gd == b.gd and a.gf > b.gf)))
+}
+
+fn placed(tbl: [Stat]) -> [Placed] {
+  return [Placed { place: 1 + count(o in tbl where better(o, s)), name: s.name, points: s.points } for s in tbl]
+}
+
+fn ranking(matches: [Match]) -> [text] {
+  let byname = [r for r in placed(stats(matches)) by r.name]
+  return [str(r.place) + ". " + r.name + " " + str(r.points) for r in byname by r.place]
+}

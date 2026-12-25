@@ -1,0 +1,299 @@
+[
+ {
+  "name": "ok",
+  "steps": [
+   {
+    "call": "add_show",
+    "args": {
+     "title": "a",
+     "seats": 2
+    }
+   },
+   {
+    "call": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    }
+   },
+   {
+    "call": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "ok"
+    ],
+    "expect": {
+     "Booking-1.status": "sold"
+    },
+    "applied": {
+     "pay": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "declined",
+  "steps": [
+   {
+    "call": "add_show",
+    "args": {
+     "title": "a",
+     "seats": 2
+    }
+   },
+   {
+    "call": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    }
+   },
+   {
+    "call": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "declined"
+    ],
+    "expect": {
+     "Booking-1.status": "held"
+    },
+    "applied": {
+     "pay": 0
+    }
+   }
+  ]
+ },
+ {
+  "name": "unknown:applied",
+  "steps": [
+   {
+    "call": "add_show",
+    "args": {
+     "title": "a",
+     "seats": 2
+    }
+   },
+   {
+    "call": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    }
+   },
+   {
+    "call": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "unknown:applied"
+    ],
+    "expect": {
+     "Booking-1.status": "paying"
+    },
+    "applied": {
+     "pay": 1
+    }
+   },
+   {
+    "call": "settle",
+    "args": {},
+    "expect": {
+     "Booking-1.status": "sold"
+    },
+    "applied": {
+     "pay": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "unknown:lost",
+  "steps": [
+   {
+    "call": "add_show",
+    "args": {
+     "title": "a",
+     "seats": 2
+    }
+   },
+   {
+    "call": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    }
+   },
+   {
+    "call": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "unknown:lost"
+    ],
+    "expect": {
+     "Booking-1.status": "paying"
+    },
+    "applied": {
+     "pay": 0
+    }
+   },
+   {
+    "call": "settle",
+    "args": {},
+    "expect": {
+     "Booking-1.status": "held"
+    },
+    "applied": {
+     "pay": 0
+    }
+   }
+  ]
+ },
+ {
+  "name": "crash:applied",
+  "steps": [
+   {
+    "call": "add_show",
+    "args": {
+     "title": "a",
+     "seats": 2
+    }
+   },
+   {
+    "call": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    }
+   },
+   {
+    "call": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "crash:applied"
+    ],
+    "expect": {
+     "Booking-1.status": "paying"
+    },
+    "applied": {
+     "pay": 1
+    }
+   },
+   {
+    "call": "settle",
+    "args": {},
+    "expect": {
+     "Booking-1.status": "sold"
+    },
+    "applied": {
+     "pay": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "crash:lost",
+  "steps": [
+   {
+    "call": "add_show",
+    "args": {
+     "title": "a",
+     "seats": 2
+    }
+   },
+   {
+    "call": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    }
+   },
+   {
+    "call": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "crash:lost"
+    ],
+    "expect": {
+     "Booking-1.status": "paying"
+    },
+    "applied": {
+     "pay": 0
+    }
+   },
+   {
+    "call": "settle",
+    "args": {},
+    "expect": {
+     "Booking-1.status": "held"
+    },
+    "applied": {
+     "pay": 0
+    }
+   }
+  ]
+ },
+ {
+  "name": "limits",
+  "steps": [
+   {
+    "call": "add_show",
+    "args": {
+     "title": "a",
+     "seats": 2
+    }
+   },
+   {
+    "call": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    }
+   },
+   {
+    "call": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "fails": "sold_out"
+   },
+   {
+    "call": "release",
+    "args": {
+     "booking": "Booking-1"
+    }
+   },
+   {
+    "call": "free",
+    "args": {
+     "show": "Show-1"
+    },
+    "returns": 2
+   },
+   {
+    "call": "release",
+    "args": {
+     "booking": "Booking-1"
+    },
+    "fails": "bad_status"
+   }
+  ]
+ }
+]

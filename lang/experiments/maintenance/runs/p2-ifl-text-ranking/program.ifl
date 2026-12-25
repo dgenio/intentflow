@@ -1,0 +1,25 @@
+# League table: 3 points for a win, 1 for a draw; ties share a place.
+record Match { home: text, away: text, home_goals: int, away_goals: int }
+
+fn better(p1: int, d1: int, g1: int, p2: int, d2: int, g2: int) -> bool {
+  return p1 > p2 or (p1 == p2 and (d1 > d2 or (d1 == d2 and g1 > g2)))
+}
+
+fn ranking(matches: [Match]) -> [text] {
+  var pts: {text: int} = {}
+  var gd: {text: int} = {}
+  var gf: {text: int} = {}
+  for m in matches {
+    let hp = if m.home_goals > m.away_goals then 3 else (if m.home_goals == m.away_goals then 1 else 0)
+    let ap = if m.away_goals > m.home_goals then 3 else (if m.away_goals == m.home_goals then 1 else 0)
+    pts[m.home] = (pts[m.home] ?? 0) + hp
+    pts[m.away] = (pts[m.away] ?? 0) + ap
+    gd[m.home] = (gd[m.home] ?? 0) + m.home_goals - m.away_goals
+    gd[m.away] = (gd[m.away] ?? 0) + m.away_goals - m.home_goals
+    gf[m.home] = (gf[m.home] ?? 0) + m.home_goals
+    gf[m.away] = (gf[m.away] ?? 0) + m.away_goals
+  }
+  let teams = distinct([m.home for m in matches] + [m.away for m in matches])
+  let ordered = [t for t in teams by pts[t] ?? 0 desc, gd[t] ?? 0 desc, gf[t] ?? 0 desc, t]
+  return [str(1 + count(u in teams where better(pts[u] ?? 0, gd[u] ?? 0, gf[u] ?? 0, pts[t] ?? 0, gd[t] ?? 0, gf[t] ?? 0))) + ". " + t + " " + str(pts[t] ?? 0) for t in ordered]
+}

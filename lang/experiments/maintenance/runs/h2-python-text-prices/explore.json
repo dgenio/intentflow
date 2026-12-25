@@ -1,0 +1,11 @@
+{
+ "seed": [
+  {"call": "add_product", "args": {"sku": "s1", "price": 10}},
+  {"call": "restock", "args": {"product": "Product-1", "qty": 3}, "effects": ["ok"]},
+  {"call": "receive", "args": {"purchase": "Purchase-1"}},
+  {"call": "open_order", "args": {"buyer": "ann"}},
+  {"call": "add_line", "args": {"order": "Order-1", "product": "Product-1", "qty": 2}}
+ ],
+ "samples": {"sku": ["s1"], "price": [10, 12], "qty": [1, 2], "buyer": ["bob"], "address": ["x"]},
+ "bounds": {"depth": 4}
+}

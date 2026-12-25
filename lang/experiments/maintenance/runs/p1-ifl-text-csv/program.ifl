@@ -1,0 +1,59 @@
+fn ch(cs: [text], i: int) -> text {
+  return cs[i] ?? ""
+}
+
+fn csv(source: text) -> [[text]] {
+  let cs = split(source, "")
+  let n = len(cs)
+  var rows: [[text]] = []
+  var row: [text] = []
+  var cell = ""
+  var i = 0
+  var c = ""
+  var closed = false
+  var rowdone = false
+  while i < n {
+    row = []
+    rowdone = false
+    while not rowdone {
+      cell = ""
+      if i < n and ch(cs, i) == "\"" {
+        i = i + 1
+        closed = false
+        while not closed {
+          if i >= n {
+            fail open_quote
+          }
+          c = ch(cs, i)
+          if c == "\"" {
+            if i + 1 < n and ch(cs, i + 1) == "\"" {
+              cell = cell + "\""
+              i = i + 2
+            } else {
+              closed = true
+              i = i + 1
+            }
+          } else {
+            cell = cell + c
+            i = i + 1
+          }
+        }
+      }
+      while i < n and ch(cs, i) != "," and ch(cs, i) != "\n" {
+        cell = cell + ch(cs, i)
+        i = i + 1
+      }
+      row = row + [cell]
+      if i < n and ch(cs, i) == "," {
+        i = i + 1
+      } else {
+        if i < n {
+          i = i + 1
+        }
+        rowdone = true
+      }
+    }
+    rows = rows + [row]
+  }
+  return rows
+}

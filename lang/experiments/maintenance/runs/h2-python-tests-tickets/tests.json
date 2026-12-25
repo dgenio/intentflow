@@ -1,0 +1,61 @@
+[
+  {
+    "name": "book within capacity and refuse overselling",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Film", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 2}, "returns": "Booking-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "fails": "sold_out"},
+      {"call": "release", "args": {"booking": "Booking-1"}},
+      {"call": "book", "args": {"show": "Show-1", "seats": 2}, "returns": "Booking-2"}
+    ]
+  },
+  {
+    "name": "refuse bad seats",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Film", "seats": 0}, "fails": "bad_seats"}
+    ]
+  },
+  {
+    "name": "successful payment makes the booking sold",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Film", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["ok"], "expect": {"Booking-1.status": "sold"}, "applied": {"pay": 1}}
+    ]
+  },
+  {
+    "name": "declined payment returns the booking to held",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Film", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["declined"], "expect": {"Booking-1.status": "held"}}
+    ]
+  },
+  {
+    "name": "lost answer stays paying and settle finds the money taken",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Film", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["unknown:applied"], "expect": {"Booking-1.status": "paying"}},
+      {"call": "settle", "args": {}, "expect": {"Booking-1.status": "sold"}, "applied": {"pay": 1}}
+    ]
+  },
+  {
+    "name": "lost answer not taken: settle returns booking to held",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Film", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["unknown:lost"], "expect": {"Booking-1.status": "paying"}},
+      {"call": "settle", "args": {}, "expect": {"Booking-1.status": "held"}, "applied": {"pay": 0}}
+    ]
+  },
+  {
+    "name": "a second buy on a paid booking is refused and charges nothing more",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Film", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["ok"]},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "fails": "bad_status", "applied": {"pay": 1}}
+    ]
+  }
+]

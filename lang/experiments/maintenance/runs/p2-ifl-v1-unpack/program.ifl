@@ -1,0 +1,49 @@
+# Expands repetitions like 3[ab] into ababab.
+# Each open bracket starts a new frame holding its repeat count and the text built so far.
+fn repeat_text(a: text, n: int) -> text {
+  var out = ""
+  var k = 0
+  while k < n {
+    out = out + a
+    k = k + 1
+  }
+  return out
+}
+
+fn unpack(source: text) -> text {
+  var counts: [int] = [1]
+  var accs: [text] = [""]
+  var num = 0
+  var pending = false
+  for i in range(0, len(source)) {
+    let c = slice(source, i, i + 1)
+    if contains("0123456789", c) {
+      num = num * 10 + (parse_int(c) ?? 0)
+      pending = true
+    } else {
+      if pending {
+        require c == "[" else bad_input
+      }
+      if c == "[" {
+        require pending else bad_input
+        counts = counts + [num]
+        accs = accs + [""]
+        num = 0
+        pending = false
+      } else if c == "]" {
+        require len(counts) > 1 else bad_input
+        let top_n = counts[len(counts) - 1] ?? 0
+        let top_a = accs[len(accs) - 1] ?? ""
+        counts = slice(counts, 0, len(counts) - 1)
+        accs = slice(accs, 0, len(accs) - 1)
+        let parent = accs[len(accs) - 1] ?? ""
+        accs = slice(accs, 0, len(accs) - 1) + [parent + repeat_text(top_a, top_n)]
+      } else {
+        accs = slice(accs, 0, len(accs) - 1) + [(accs[len(accs) - 1] ?? "") + c]
+      }
+    }
+  }
+  require not pending else bad_input
+  require len(counts) == 1 else bad_input
+  return accs[0] ?? ""
+}

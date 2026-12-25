@@ -1,0 +1,55 @@
+record Expense { payer: text, amount: int, shared_by: [text] }
+record Transfer { from_whom: text, to_whom: text, amount: int }
+
+# What person number j of x.shared_by pays for expense x: an even split,
+# with the first people in the list paying one more when it does not divide.
+fn share(x: Expense, j: int) -> int {
+  let n = len(x.shared_by)
+  return x.amount / n + (if j < x.amount % n then 1 else 0)
+}
+
+# What person p is owed overall: money paid minus their share of every expense.
+fn net(expenses: [Expense], p: text) -> int {
+  let paid = sum(x.amount for x in expenses where x.payer == p)
+  let owed = sum(sum(share(x, j) for j in range(0, len(x.shared_by)) where (x.shared_by[j] ?? "") == p) for x in expenses)
+  return paid - owed
+}
+
+# Everyone involved in any expense, in alphabetical order.
+fn people(expenses: [Expense]) -> [text] {
+  var seen: {text: bool} = {}
+  for x in expenses {
+    seen = put(seen, x.payer, true)
+    for s in x.shared_by {
+      seen = put(seen, s, true)
+    }
+  }
+  return [p for p in keys(seen) by p]
+}
+
+fn settle_debts(expenses: [Expense]) -> [Transfer] {
+  let names = people(expenses)
+  var bal: {text: int} = {}
+  for p in names {
+    bal = put(bal, p, net(expenses, p))
+  }
+  var steps: {int: Transfer} = {}
+  var k = 0
+  var busy = true
+  while busy {
+    let lo = min(bal[q] ?? 0 for q in names) ?? 0
+    let hi = max(bal[r] ?? 0 for r in names) ?? 0
+    if lo >= 0 or hi <= 0 {
+      busy = false
+    } else {
+      let debtor = find(q in names where (bal[q] ?? 0) == lo) ?? ""
+      let creditor = find(r in names where (bal[r] ?? 0) == hi) ?? ""
+      let amt = min(0 - lo, hi)
+      steps = put(steps, k, Transfer { from_whom: debtor, to_whom: creditor, amount: amt })
+      k = k + 1
+      bal = put(bal, debtor, lo + amt)
+      bal = put(bal, creditor, hi - amt)
+    }
+  }
+  return [steps[i] ?? Transfer { from_whom: "", to_whom: "", amount: 0 } for i in range(0, k)]
+}

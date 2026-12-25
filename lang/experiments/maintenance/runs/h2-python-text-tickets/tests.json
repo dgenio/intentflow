@@ -1,0 +1,52 @@
+[
+  {
+    "name": "basic sale",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Dune", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 2}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 10}, "effects": ["ok"], "expect": {"Booking-1.status": "sold"}, "applied": {"pay": 1}},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "fails": "sold_out"}
+    ]
+  },
+  {
+    "name": "bad arguments",
+    "steps": [
+      {"call": "add_show", "args": {"title": "X", "seats": 0}, "fails": "bad_seats"},
+      {"call": "add_show", "args": {"title": "Y", "seats": 3}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": -1}, "fails": "bad_seats"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 2}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 0}, "fails": "bad_amount"},
+      {"call": "release", "args": {"booking": "Booking-1"}, "returns": null, "expect": {"Booking-1.status": "released"}},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "fails": "bad_status", "applied": {"pay": 0}}
+    ]
+  },
+  {
+    "name": "declined payment goes back to held",
+    "steps": [
+      {"call": "add_show", "args": {"title": "Z", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 2}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "effects": ["declined"], "expect": {"Booking-1.status": "held"}, "applied": {"pay": 0}},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "fails": "sold_out"}
+    ]
+  },
+  {
+    "name": "lost answer is settled",
+    "steps": [
+      {"call": "add_show", "args": {"title": "W", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "effects": ["unknown:applied"], "expect": {"Booking-1.status": "paying"}, "applied": {"pay": 1}},
+      {"call": "settle", "args": {}, "expect": {"Booking-1.status": "sold"}},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "fails": "bad_status", "applied": {"pay": 1}}
+    ]
+  },
+  {
+    "name": "lost answer not taken is settled back to held",
+    "steps": [
+      {"call": "add_show", "args": {"title": "V", "seats": 2}, "returns": "Show-1"},
+      {"call": "book", "args": {"show": "Show-1", "seats": 1}, "returns": "Booking-1"},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "effects": ["unknown:lost"], "expect": {"Booking-1.status": "paying"}, "applied": {"pay": 0}},
+      {"call": "settle", "args": {}, "expect": {"Booking-1.status": "held"}},
+      {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "effects": ["ok"], "expect": {"Booking-1.status": "sold"}, "applied": {"pay": 1}}
+    ]
+  }
+]

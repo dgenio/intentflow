@@ -1,0 +1,108 @@
+# Evaluates a sum of whole numbers with + - * /, parentheses and unary minus.
+
+record Res { value: int, pos: int, dz: bool }
+
+# Splits the source into tokens: numbers, operators and parentheses.
+fn tokenize(s: text) -> [text] {
+  var out: [text] = []
+  var cur = ""
+  var i = 0
+  while i < len(s) {
+    let c = slice(s, i, i + 1)
+    if contains("0123456789", c) {
+      cur = cur + c
+    } else {
+      if cur != "" {
+        out = out + [cur]
+        cur = ""
+      }
+      if c == " " {
+      } else if contains("+-*/()", c) {
+        out = out + [c]
+      } else {
+        require false else bad_input
+      }
+    }
+    i = i + 1
+  }
+  if cur != "" {
+    out = out + [cur]
+  }
+  return out
+}
+
+# The token at position i, or "" past the end.
+fn tok(ts: [text], i: int) -> text {
+  return ts[i] ?? ""
+}
+
+fn primary(ts: [text], i: int) -> Res {
+  let t = tok(ts, i)
+  if t == "(" {
+    let inner = expr(ts, i + 1)
+    require tok(ts, inner.pos) == ")" else bad_input
+    return Res { value: inner.value, pos: inner.pos + 1, dz: inner.dz }
+  }
+  require contains("0123456789", slice(t, 0, 1)) and t != "" else bad_input
+  let v = parse_int(t) else bad_input
+  return Res { value: v, pos: i + 1, dz: false }
+}
+
+# Unary minus binds tightest; several in a row are allowed.
+fn unary(ts: [text], i: int) -> Res {
+  if tok(ts, i) == "-" {
+    let r = unary(ts, i + 1)
+    return Res { value: 0 - r.value, pos: r.pos, dz: r.dz }
+  }
+  return primary(ts, i)
+}
+
+fn term(ts: [text], i: int) -> Res {
+  let first = unary(ts, i)
+  var v = first.value
+  var p = first.pos
+  var dz = first.dz
+  while tok(ts, p) == "*" or tok(ts, p) == "/" {
+    let op = tok(ts, p)
+    let rhs = unary(ts, p + 1)
+    if op == "*" {
+      v = v * rhs.value
+    } else if rhs.value == 0 {
+      v = 0
+      dz = true
+    } else {
+      v = v / rhs.value
+    }
+    dz = dz or rhs.dz
+    p = rhs.pos
+  }
+  return Res { value: v, pos: p, dz: dz }
+}
+
+fn expr(ts: [text], i: int) -> Res {
+  let first = term(ts, i)
+  var v = first.value
+  var p = first.pos
+  var dz = first.dz
+  while tok(ts, p) == "+" or tok(ts, p) == "-" {
+    let op = tok(ts, p)
+    let rhs = term(ts, p + 1)
+    if op == "+" {
+      v = v + rhs.value
+    } else {
+      v = v - rhs.value
+    }
+    dz = dz or rhs.dz
+    p = rhs.pos
+  }
+  return Res { value: v, pos: p, dz: dz }
+}
+
+fn calculate(source: text) -> int {
+  let ts = tokenize(source)
+  require len(ts) > 0 else bad_input
+  let r = expr(ts, 0)
+  require r.pos == len(ts) else bad_input
+  require not r.dz else division_by_zero
+  return r.value
+}

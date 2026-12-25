@@ -150,14 +150,21 @@ def _bind(fn: Callable[..., Any], params: dict[str, str]) -> Callable[..., Any]:
 
 
 def load(root: str | Path) -> App:
-    """Load `app.py` and, if present, `invariants.py` without leaving a cache."""
+    """Load `app.py` and, if present, `invariants.py` without leaving a cache.
+
+    They may import a `library.py` that lies beside them."""
     spaces = []
-    for name in ("app.py", "invariants.py"):
-        path, module = Path(root) / name, types.ModuleType(name[:-3])
-        if path.exists():
-            sys.modules[module.__name__] = module
-            exec(compile(path.read_text(), str(path), "exec", dont_inherit=True), module.__dict__)  # noqa: S102
-        spaces.append(module.__dict__)
+    sys.modules.pop("library", None)
+    sys.path.insert(0, str(root))
+    try:
+        for name in ("app.py", "invariants.py"):
+            path, module = Path(root) / name, types.ModuleType(name[:-3])
+            if path.exists():
+                sys.modules[module.__name__] = module
+                exec(compile(path.read_text(), str(path), "exec", dont_inherit=True), module.__dict__)  # noqa: S102
+            spaces.append(module.__dict__)
+    finally:
+        sys.path.remove(str(root))
     return app_from(*spaces)
 
 

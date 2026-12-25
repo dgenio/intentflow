@@ -1,0 +1,65 @@
+[
+ {"name": "a payment is charged once and captured", "steps": [
+  {"call": "register", "args": {"email": "a@x"}, "returns": "Customer-1"},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 50}, "returns": "Payment-1"},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["ok"], "expect": {"Payment-1.status": "captured"}},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "fails": "bad_status", "applied": {"charge": 1}},
+  {"call": "spent", "args": {"customer": "Customer-1"}, "returns": 50}]},
+ {"name": "asking twice for one order gives one payment", "steps": [
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 50}, "returns": "Payment-1"},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 50}, "returns": "Payment-1"},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 60}, "fails": "order_conflict"}]},
+ {"name": "a declined charge fails the payment", "steps": [
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 50}},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["declined"], "expect": {"Payment-1.status": "failed"}}]},
+ {"name": "a lost response is settled by reconcile", "steps": [
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 50}},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["unknown:applied"], "expect": {"Payment-1.status": "capturing"}},
+  {"call": "reconcile", "args": {}, "expect": {"Payment-1.status": "captured"}, "applied": {"charge": 1}}]},
+ {"name": "refunds are limited to what is left", "steps": [
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 50}},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 10, "reason": "early"}, "fails": "too_much"},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["ok"]},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 30, "reason": "late"}, "effects": ["ok"], "returns": "Refund-1", "expect": {"Refund-1.status": "sent"}},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 30, "reason": "late"}, "fails": "too_much"},
+  {"call": "balance", "args": {}, "returns": 20}]},
+ {"name": "payouts are limited to the balance", "steps": [
+  {"call": "pay_out", "args": {"amount": 1}, "fails": "too_much"},
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 50}},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["ok"]},
+  {"call": "pay_out", "args": {"amount": 40}, "effects": ["ok"], "returns": "Payout-1"},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 20, "reason": "late"}, "fails": "low_balance"}]},
+ {"name": "a blocked customer cannot pay", "steps": [
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 50}},
+  {"call": "block", "args": {"customer": "Customer-1"}},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "fails": "customer_blocked"},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o2", "amount": 50}, "fails": "customer_blocked"}]},
+ {"name": "goodwill lets refunds reach 10% above the payment, rounded down", "steps": [
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 55}, "returns": "Payment-1"},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o2", "amount": 5}, "returns": "Payment-2"},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o3", "amount": 50}, "returns": "Payment-3"},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["ok"]},
+  {"call": "capture", "args": {"payment": "Payment-2"}, "effects": ["ok"]},
+  {"call": "capture", "args": {"payment": "Payment-3"}, "effects": ["ok"]},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 61, "reason": "x"}, "fails": "too_much"},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 60, "reason": "x"}, "effects": ["ok"], "returns": "Refund-1", "expect": {"Refund-1.status": "sent"}},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 1, "reason": "x"}, "fails": "too_much"},
+  {"call": "refund", "args": {"payment": "Payment-2", "amount": 6, "reason": "x"}, "fails": "too_much"},
+  {"call": "refund", "args": {"payment": "Payment-2", "amount": 5, "reason": "x"}, "effects": ["ok"]},
+  {"call": "refund", "args": {"payment": "Payment-2", "amount": 1, "reason": "x"}, "fails": "too_much"},
+  {"call": "balance", "args": {}, "returns": 45}]},
+ {"name": "goodwill refunds still need the money to be there", "steps": [
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 55}},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["ok"]},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 60, "reason": "x"}, "fails": "low_balance"},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 55, "reason": "x"}, "effects": ["ok"]},
+  {"call": "balance", "args": {}, "returns": 0}]}
+]

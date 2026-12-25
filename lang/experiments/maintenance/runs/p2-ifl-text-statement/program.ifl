@@ -1,0 +1,36 @@
+# Monthly statement: sums amounts per category from "date category amount" lines.
+
+record Total { category: text, amount: int }
+record Report { totals: [Total], bad_line: int? }
+
+fn is_whole(s: text) -> bool {
+  let body = if starts_with(s, "-") then slice(s, 1, len(s)) else s
+  return len(body) > 0 and all(i in range(0, len(body)): contains("0123456789", body[i] ?? "x"))
+}
+
+fn statement(source: text) -> Report {
+  var sums: {text: int} = {}
+  var line_no = 0
+  for raw in split(source, "\n") {
+    line_no += 1
+    let parts = words(raw)
+    if len(parts) == 0 {
+      continue
+    }
+    if len(parts) != 3 {
+      return Report { totals: [], bad_line: line_no }
+    }
+    let text_amount = parts[2] ?? ""
+    match (if is_whole(text_amount) then parse_int(text_amount) else none) {
+      some(amount) {
+        let category = parts[1] ?? ""
+        sums[category] = (sums[category] ?? 0) + amount
+      }
+      none {
+        return Report { totals: [], bad_line: line_no }
+      }
+    }
+  }
+  let totals = [Total { category: c, amount: sums[c] ?? 0 } for c in keys(sums) by sums[c] ?? 0, c]
+  return Report { totals: totals, bad_line: none }
+}

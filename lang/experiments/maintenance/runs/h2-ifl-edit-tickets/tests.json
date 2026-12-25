@@ -1,0 +1,28 @@
+[
+  {"steps": [
+    {"call": "add_show", "args": {"title": "a", "seats": 2}},
+    {"call": "add_show", "args": {"title": "b", "seats": 0}, "fails": "bad_seats"},
+    {"call": "book", "args": {"show": "Show-1", "seats": 2}},
+    {"call": "book", "args": {"show": "Show-1", "seats": 1}, "fails": "sold_out"},
+    {"call": "book", "args": {"show": "Show-1", "seats": 0}, "fails": "bad_seats"},
+    {"call": "buy", "args": {"booking": "Booking-1", "amount": 0}, "fails": "bad_amount"},
+    {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "effects": ["declined"], "expect": {"Booking-1.status": "held"}, "applied": {"pay": 0}},
+    {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "effects": ["ok"], "expect": {"Booking-1.status": "sold"}, "applied": {"pay": 1}},
+    {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "fails": "bad_status"},
+    {"call": "release", "args": {"booking": "Booking-1"}, "fails": "bad_status"}
+  ]},
+  {"steps": [
+    {"call": "add_show", "args": {"title": "a", "seats": 2}},
+    {"call": "book", "args": {"show": "Show-1", "seats": 2}},
+    {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "effects": ["unknown:applied"], "expect": {"Booking-1.status": "paying"}},
+    {"call": "settle", "args": {}, "effects": ["ok"], "expect": {"Booking-1.status": "sold", "Booking-1.paid": true}}
+  ]},
+  {"steps": [
+    {"call": "add_show", "args": {"title": "a", "seats": 2}},
+    {"call": "book", "args": {"show": "Show-1", "seats": 1}},
+    {"call": "buy", "args": {"booking": "Booking-1", "amount": 5}, "effects": ["unknown:lost"], "expect": {"Booking-1.status": "paying"}},
+    {"call": "settle", "args": {}, "effects": ["declined"], "expect": {"Booking-1.status": "held"}},
+    {"call": "release", "args": {"booking": "Booking-1"}, "expect": {"Booking-1.status": "released"}},
+    {"call": "book", "args": {"show": "Show-1", "seats": 2}}
+  ]}
+]

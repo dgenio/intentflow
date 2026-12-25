@@ -1,0 +1,167 @@
+enum OrderStatus { open, confirmed, shipping, shipped, cancelled }
+
+# `stock` is what is on the shelf; `bought` is everything that ever arrived.
+table Product {
+  sku: text
+  price: int
+  stock: int = 0
+  bought: int = 0
+}
+
+table Order {
+  buyer: text
+  status: OrderStatus = open
+  flow status: open -> confirmed | cancelled, confirmed -> shipping | cancelled, shipping -> shipped | confirmed
+}
+
+# One product in an order. Its quantity is reserved until the order is shipped or cancelled.
+table Line {
+  order: ref Order
+  product: ref Product
+  units: int
+}
+
+# Goods asked for from the supplier.
+table Purchase {
+  product: ref Product
+  qty: int
+  arrived: bool = false
+}
+
+# Hands an order to the carrier. Asking twice sends two parcels.
+effect dispatch(order: ref Order, address: text) -> ok | refused
+
+# Asks the supplier for goods. Asking twice buys twice.
+effect buy(purchase: ref Purchase, qty: int) -> ok | refused
+
+# Reserved by orders that are not finished.
+fn reserved(product: ref Product) -> int {
+  return sum(l.units for l in Line where l.product == product and l.order.status in [open, confirmed, shipping])
+}
+
+fn available(product: ref Product) -> int {
+  return product.stock - reserved(product)
+}
+
+fn total(order: ref Order) -> int {
+  return sum(l.units * l.product.price for l in Line where l.order == order)
+}
+
+# Everything a buyer has received so far, in money.
+fn spent(buyer: text) -> int {
+  return sum(total(o) for o in Order where o.buyer == buyer and o.status == shipped)
+}
+
+operation add_product(sku: text, price: int) -> ref Product {
+  require price > 0 else bad_price
+  require not any(p in Product where p.sku == sku) else sku_taken
+  let p = insert Product { sku: sku, price: price }
+  return p
+}
+
+operation open_order(buyer: text) -> ref Order {
+  require len(trim(buyer)) > 0 else bad_buyer
+  let o = insert Order { buyer: buyer }
+  return o
+}
+
+# Adds to an open order. A product appears in an order once; adding it again raises its quantity.
+operation add_line(order: ref Order, product: ref Product, qty: int) -> ref Line {
+  require order.status == open else bad_status
+  require qty > 0 else bad_quantity
+  require qty <= available(product) else out_of_stock
+  match find(l in Line where l.order == order and l.product == product) {
+    some(l) {
+      l.units = l.units + qty
+      return l
+    }
+    none {
+      let l = insert Line { order: order, product: product, units: qty }
+      return l
+    }
+  }
+}
+
+operation confirm(order: ref Order) {
+  require order.status == open else bad_status
+  require any(l in Line where l.order == order) else empty_order
+  order.status = confirmed
+}
+
+operation cancel(order: ref Order) {
+  require order.status in [open, confirmed] else bad_status
+  order.status = cancelled
+}
+
+# Takes the goods of an order off the shelf.
+internal operation finish(order: ref Order) {
+  order.status = shipped
+  for l in Line where l.order == order {
+    l.product.stock = l.product.stock - l.units
+  }
+}
+
+operation ship(order: ref Order, address: text) can dispatch {
+  require order.status == confirmed else bad_status
+  # Recorded before the parcel leaves, so that nobody can send a second one.
+  order.status = shipping
+  perform dispatch(order: order, address: address) {
+    ok {
+      if order.status == shipping {
+        call finish(order: order)
+      }
+    }
+    refused {
+      if order.status == shipping {
+        order.status = confirmed
+      }
+    }
+    unknown { }
+  }
+}
+
+operation restock(product: ref Product, qty: int) -> ref Purchase can buy {
+  require qty > 0 else bad_quantity
+  let b = insert Purchase { product: product, qty: qty }
+  perform buy(purchase: b, qty: qty) {
+    ok { }
+    refused {
+      fail supplier_refused
+    }
+    unknown { }
+  }
+  return b
+}
+
+# The goods of a purchase have arrived.
+operation receive(purchase: ref Purchase) {
+  require not purchase.arrived else already_received
+  require any(c in buy where c.purchase == purchase) else never_bought
+  purchase.arrived = true
+  purchase.product.stock = purchase.product.stock + purchase.qty
+  purchase.product.bought = purchase.product.bought + purchase.qty
+}
+
+# Settles orders whose dispatch was interrupted, by asking the carrier.
+operation settle() {
+  for o in Order where o.status == shipping {
+    if any(c in dispatch where c.order == o) {
+      call finish(order: o)
+    } else {
+      o.status = confirmed
+    }
+  }
+}
+
+invariant shipped_at_most_once: all o in Order: count(c in dispatch where c.order == o) <= 1
+
+invariant shipped_means_dispatched: all o in Order where o.status == shipped: any(c in dispatch where c.order == o)
+
+invariant dispatched_is_never_cancelled: all o in Order where o.status in [open, cancelled]: not any(c in dispatch where c.order == o)
+
+invariant never_oversold: all p in Product: reserved(p) <= p.stock
+
+invariant stock_adds_up:
+  all p in Product: p.stock + sum(l.units for l in Line where l.product == p and l.order.status == shipped) == p.bought
+
+invariant one_line_per_product: all a in Line: count(b in Line where b.order == a.order and b.product == a.product) == 1

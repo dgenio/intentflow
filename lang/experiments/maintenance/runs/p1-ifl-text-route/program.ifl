@@ -1,0 +1,66 @@
+# Shortest path on a text map: S start, E end, # wall, anything else free.
+# Breadth-first search. Cells outside a row's length or outside the grid are walls.
+
+record Pos { r: int, c: int }
+
+fn cell(grid: [text], r: int, c: int) -> text {
+  if r < 0 or r >= len(grid) {
+    return "#"
+  }
+  let row = grid[r] ?? ""
+  if c < 0 or c >= len(row) {
+    return "#"
+  }
+  return slice(row, c, c + 1)
+}
+
+fn find_start(grid: [text]) -> Pos? {
+  for r in range(0, len(grid)) {
+    let row = grid[r] ?? ""
+    for c in range(0, len(row)) {
+      if cell(grid, r, c) == "S" {
+        return Pos { r: r, c: c }
+      }
+    }
+  }
+  return none
+}
+
+fn key(p: Pos) -> text {
+  return str(p.r) + "," + str(p.c)
+}
+
+fn neighbours(p: Pos) -> [Pos] {
+  return [
+    Pos { r: p.r - 1, c: p.c },
+    Pos { r: p.r + 1, c: p.c },
+    Pos { r: p.r, c: p.c - 1 },
+    Pos { r: p.r, c: p.c + 1 }
+  ]
+}
+
+fn open_cells(grid: [text], p: Pos) -> [Pos] {
+  return [q for q in neighbours(p) where cell(grid, q.r, q.c) != "#"]
+}
+
+fn route(grid: [text]) -> int? {
+  let s = find_start(grid) else no_start
+  var queue = [s]
+  var dist = {key(s): 0}
+  var head = 0
+  while head < len(queue) {
+    let p = queue[head] ?? s
+    head = head + 1
+    let d = dist[key(p)] ?? 0
+    if cell(grid, p.r, p.c) == "E" {
+      return d
+    }
+    for q in open_cells(grid, p) {
+      if (dist[key(q)] ?? -1) < 0 {
+        dist = put(dist, key(q), d + 1)
+        queue = queue + [q]
+      }
+    }
+  }
+  return none
+}

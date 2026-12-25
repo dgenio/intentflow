@@ -1,0 +1,85 @@
+# A cinema that sells seats.
+
+enum BookingStatus { held, paying, sold, released }
+
+table Show {
+  title: text
+  seats: int
+}
+
+table Booking {
+  show: ref Show
+  seats: int
+  status: BookingStatus = held
+  in_flight: bool = false       # a buy is waiting for the payment answer
+}
+
+effect pay(booking: ref Booking, amount: int) -> ok | declined
+effect was_paid(booking: ref Booking) -> ok | not_taken   # ok: the money was taken
+
+# Seats taken by a show: held, paying or sold bookings.
+fn free(show: ref Show) -> int {
+  return show.seats - sum(b.seats for b in Booking where b.show == show and b.status != released)
+}
+
+operation add_show(title: text, seats: int) -> ref Show {
+  require seats > 0 else bad_seats
+  let s = insert Show { title: title, seats: seats }
+  return s
+}
+
+operation book(show: ref Show, seats: int) -> ref Booking {
+  require seats > 0 else bad_seats
+  require free(show) >= seats else sold_out
+  let b = insert Booking { show: show, seats: seats, status: held, in_flight: false }
+  return b
+}
+
+operation buy(booking: ref Booking, amount: int) can pay {
+  require booking.status == held else bad_status
+  require amount > 0 else bad_amount
+  booking.status = paying
+  booking.in_flight = true
+  perform pay(booking: booking, amount: amount) {
+    ok {
+      booking.status = sold
+      booking.in_flight = false
+    }
+    declined {
+      booking.status = held
+      booking.in_flight = false
+    }
+    unknown {
+      booking.in_flight = false
+    }
+  }
+}
+
+operation release(booking: ref Booking) {
+  require booking.status == held else bad_status
+  booking.status = released
+}
+
+operation settle() can was_paid {
+  for b in Booking where b.status == paying and b.in_flight == false {
+    perform was_paid(booking: b) {
+      ok {
+        if b.status == paying and b.in_flight == false {
+          b.status = sold
+        }
+      }
+      not_taken {
+        if b.status == paying and b.in_flight == false {
+          b.status = held
+        }
+      }
+      unknown { }
+    }
+  }
+}
+
+# Seats taken never exceed the seats of a show.
+invariant seats_fit: all s in Show: sum(b.seats for b in Booking where b.show == s and b.status != released) <= s.seats
+
+# A buy in progress always has its booking in paying.
+invariant flight_means_paying: all b in Booking: (not b.in_flight) or b.status == paying

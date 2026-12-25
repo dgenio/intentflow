@@ -1,0 +1,28 @@
+# Twelve ways to hand out the cents that are left after rounding down. All agree on many examples.
+record Claim { id: int, weight: int, position: int } # position in the request; id is stable
+enum First { remainder, weight, nothing }
+enum Second { id, position, heavier, lighter }
+
+fn shares(total: int, claims: [Claim], first: First, second: Second) -> {int: int} {
+  let weights = sum(c.weight for c in claims)
+  let left = total - sum(total * c.weight / weights for c in claims)
+  let lucky = slice([c.id for c in claims by primary(c, total, weights, first) desc, secondary(c, second), c.id], 0, left)
+  return {c.id: total * c.weight / weights + (if c.id in lucky then 1 else 0) for c in claims}
+}
+
+fn primary(c: Claim, total: int, weights: int, first: First) -> int {
+  match first {
+    remainder { return total * c.weight % weights }
+    weight { return c.weight }
+    nothing { return 0 }
+  }
+}
+
+fn secondary(c: Claim, second: Second) -> int {
+  match second {
+    id { return c.id }
+    position { return c.position }
+    heavier { return -c.weight }
+    lighter { return c.weight }
+  }
+}

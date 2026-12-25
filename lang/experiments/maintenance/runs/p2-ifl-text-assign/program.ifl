@@ -1,0 +1,31 @@
+record Job { name: text, minutes: int }
+record Plan { jobs: [text], ends: int }
+
+# Gives the jobs out, longest first (ties alphabetically), each to the worker
+# who is free earliest (ties to the lowest number). One plan per worker.
+fn assign(jobs: [Job], workers: int) -> [Plan] {
+  if workers < 1 {
+    fail no_workers
+  }
+  var ends: [int] = []
+  var names: [[text]] = []
+  for i in range(0, workers) {
+    ends = ends + [0]
+    names = names + [[]]
+  }
+  for j in [j for j in jobs by j.minutes desc, j.name] {
+    var best = 0
+    for i in range(1, workers) {
+      if (ends[i] ?? 0) < (ends[best] ?? 0) {
+        best = i
+      }
+    }
+    ends[best] = (ends[best] ?? 0) + j.minutes
+    names[best] = (names[best] ?? []) + [j.name]
+  }
+  var plans: [Plan] = []
+  for i in range(0, workers) {
+    plans = plans + [Plan { jobs: names[i] ?? [], ends: ends[i] ?? 0 }]
+  }
+  return plans
+}

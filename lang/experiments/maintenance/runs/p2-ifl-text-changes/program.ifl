@@ -1,0 +1,57 @@
+# Line diff: turns the lines `old` into `new`.
+# Each result line is "  " (kept), "- " (removed) or "+ " (added) followed by the line.
+
+# rows[i][j] = length of the longest common subsequence of old[i:] and new[j:].
+fn lcs_rows(old: [text], new: [text]) -> [[int]] {
+  let n = len(old)
+  let m = len(new)
+  var rows: [[int]] = [[0 for j in range(0, m + 1)]]
+  var below: [int] = [0 for j in range(0, m + 1)]
+  for i in reverse(range(0, n)) {
+    var cur: [int] = [0 for j in range(0, m + 1)]
+    for j in reverse(range(0, m)) {
+      if (old[i] ?? "") == (new[j] ?? "") {
+        cur[j] = (below[j + 1] ?? 0) + 1
+      } else {
+        cur[j] = max(below[j] ?? 0, cur[j + 1] ?? 0)
+      }
+    }
+    rows = [cur] + rows
+    below = cur
+  }
+  return rows
+}
+
+fn lcs_at(rows: [[int]], i: int, j: int) -> int {
+  let row: [int] = rows[i] ?? []
+  return row[j] ?? 0
+}
+
+fn changes(old: [text], new: [text]) -> [text] {
+  let n = len(old)
+  let m = len(new)
+  let rows = lcs_rows(old, new)
+  var out: [text] = []
+  var i = 0
+  var j = 0
+  while i < n or j < m {
+    if i < n and j < m and (old[i] ?? "") == (new[j] ?? "") {
+      out = out + ["  " + (old[i] ?? "")]
+      i += 1
+      j += 1
+    } else if i >= n {
+      out = out + ["+ " + (new[j] ?? "")]
+      j += 1
+    } else if j >= m {
+      out = out + ["- " + (old[i] ?? "")]
+      i += 1
+    } else if lcs_at(rows, i, j + 1) > lcs_at(rows, i + 1, j) {
+      out = out + ["+ " + (new[j] ?? "")]
+      j += 1
+    } else {
+      out = out + ["- " + (old[i] ?? "")]
+      i += 1
+    }
+  }
+  return out
+}

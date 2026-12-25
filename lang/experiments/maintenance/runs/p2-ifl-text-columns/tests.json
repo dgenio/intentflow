@@ -1,0 +1,26 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "columns",
+    "args": {
+     "rows": [
+      [
+       "tea",
+       "3"
+      ],
+      [
+       "coffee",
+       "12"
+      ]
+     ]
+    },
+    "returns": [
+     "tea    |  3",
+     "coffee | 12"
+    ]
+   }
+  ]
+ }
+]

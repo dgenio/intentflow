@@ -1,0 +1,25 @@
+record Slot { start: int, end: int }
+
+# A busy appointment that actually occupies time.
+fn occupied(busy: [Slot]) -> [Slot] {
+  return [b for b in busy where b.start < b.end]
+}
+
+# True when minute p lies inside some busy appointment.
+fn covered(busy: [Slot], p: int) -> bool {
+  return any(b in busy where b.start <= p and p < b.end)
+}
+
+# Where a free gap beginning at p stops: the next appointment start, or the day's end.
+fn gap_stop(busy: [Slot], p: int, end: int) -> int {
+  return min(end, min(b.start for b in busy where b.start >= p) ?? end)
+}
+
+fn free_slots(busy: [Slot], start: int, end: int, minutes: int) -> [Slot] {
+  let live = occupied(busy)
+  let candidates = distinct([start] + [b.end for b in live])
+  return [Slot { start: p, end: gap_stop(live, p, end) }
+          for p in candidates
+          where p >= start and p < end and not covered(live, p)
+            and gap_stop(live, p, end) - p >= minutes by p]
+}
