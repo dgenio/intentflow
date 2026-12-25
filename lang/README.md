@@ -3,13 +3,14 @@
 This directory asks one question: **do coding agents change programs more correctly, or more cheaply, in a language made
 for them than in Python with equal tools and checks?**
 
-So far the answer is **no**. Three experiments with coding agents, 176 runs, each laid down before it was run:
+So far the answer is **no**. Four experiments with coding agents, 212 runs, each laid down before it was run:
 
 | Question | Answer |
 |---|---|
 | [Do agents change programs more correctly in it?](experiments/maintenance/RESULTS.md) (98 runs) | No. No better than Python with the same rules and explorer; with a smaller model worse |
 | [Can agents leave each other a useful new operation?](experiments/idioms/RESULTS.md) (54 runs) | Yes, also unasked, but in Python too. It makes the language as cheap as Python, not cheaper |
 | [Can a new agent finish what another began?](experiments/handoff/RESULTS.md) (24 runs) | Always, in both. An open decision was kept by 6 of 6 where the language has a hole, and by 2 of 6 in Python |
+| [Do agents say what a task leaves open?](experiments/unsettled/RESULTS.md) (36 runs) | 21 of 24 times unasked, 24 of 24 if told to in one sentence. A check that points at the choices did no better, and Python needs only a value for "undecided" |
 
 The language runs, but it is a research prototype. Do not build on it.
 

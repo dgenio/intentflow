@@ -30,7 +30,7 @@ jobs:
         part:
           - { name: Language, run: "python -m pytest -q tests" }
           - { name: Rivals, run: "python -m pytest -q arena" }
-          - { name: Published verdicts, run: "python experiments/runs.py rejudge handoff && python experiments/runs.py rejudge idioms" }
+          - { name: Published verdicts, run: "python experiments/runs.py rejudge handoff && python experiments/runs.py rejudge idioms && python experiments/runs.py rejudge unsettled" }
     defaults:
       run:
         working-directory: lang

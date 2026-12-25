@@ -46,6 +46,7 @@ LISTS = {
 
 
 def guide(lang: str, arm: str) -> str:
+    """The runs used the guides of revision f500262. Later ones contain the sentence of TOLD, and the list is off by default."""
     parts = ["ifl/guide.md"] if lang == "ifl" else ["arena/python/guide.md", "arena/python/tools.md"]
     text = "\n".join((RT / p).read_text() for p in [*parts, "arena/world.md"])
     assert LISTS[lang] in text
@@ -98,7 +99,7 @@ def person(run: str) -> Path:
         (d / "tests.json").write_text("[\n" + ",\n".join(rows) + "\n]\n")
         (d / "TASK.md").write_text(f"# Task\n\n{task.prompt}{'' if k in OPEN[int(n)] else ' ' + task.settles}\n")
         tool, module = (d / "ifl", "ifl") if lang == "ifl" else (d / "py", "arena.python.cli")
-        ask = "" if arm == "tool" else " IFL_ASK=no"
+        ask = " IFL_ASK=yes" if arm == "tool" else ""
         tool.write_text(f'#!/bin/sh\nexport PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="{RT}"{ask}\nexec python3 -m {module} -C "$(dirname "$0")" "$@"\n')
         tool.chmod(0o755)
     (work / "GUIDE.md").write_text(guide(lang, arm))

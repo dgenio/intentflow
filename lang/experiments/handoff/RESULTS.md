@@ -35,7 +35,7 @@ agents had to do something about it:
 
 The hole did in both settings what the document did in two of three cases, and nobody had to remember to write it. But this is not proof that it
 takes a language. A Python library can offer a value `undecided("most queues")` that stops the call in the same way. We did not give
-the Python agents one. The next experiment does.
+the Python agents one. [The next experiment](../unsettled/RESULTS.md) did, and they left even more points open in the program than the IFL agents.
 
 ## What this does not show
 

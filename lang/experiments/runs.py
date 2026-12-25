@@ -3,7 +3,7 @@
     python runs.py pack EXPERIMENT RUNS_DIRECTORY PREFIX     write EXPERIMENT/runs/programs.jsonl
     python runs.py rejudge EXPERIMENT [RUN...]               unpack, judge, compare with EXPERIMENT/runs/results.jsonl
 
-EXPERIMENT is idioms or handoff. The transcripts of the agents are not published: they hold the instructions of the tool that
+EXPERIMENT is idioms, handoff or unsettled. The transcripts of the agents are not published: they hold the instructions of the tool that
 ran them.
 """
 import json, os, subprocess, sys, tempfile
@@ -22,15 +22,21 @@ def pack(experiment: str, runs: str, prefix: str) -> None:
     (HERE / experiment / "runs/programs.jsonl").write_text("\n".join(lines) + "\n")
 
 
-def judge(experiment: str, run: str, files: dict[str, str]) -> bool | dict:
+def judge(experiment: str, run: str, files: dict[str, str], before: dict) -> bool | dict:
     env = {**os.environ, "IFL_LANG": str(HERE.parent)}
-    lang = run.split("-")[1]
+    lang = run.split("-")[experiment != "unsettled"]
     ask = lambda name, where: json.loads(subprocess.run([sys.executable, "judge.py", lang, name, str(where)], cwd=HERE / experiment, env=env, capture_output=True, text=True, check=True).stdout)["correct"]  # noqa: E731
     with tempfile.TemporaryDirectory() as tmp:
         for name, text in files.items():
             path = Path(tmp, name)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
+        if experiment == "unsettled":
+            out = {}
+            for t in before["tasks"]:
+                got = subprocess.run([sys.executable, "judge.py", lang, t["task"], "settled" if t["settled"] else "open", f"{tmp}/{t['place']}-{t['task']}"], cwd=HERE / experiment, env=env, capture_output=True, text=True, check=True)
+                out[t["task"]] = {k: json.loads(got.stdout)[k] for k in ("correct", "open", "choice")}
+            return out
         if experiment == "handoff":
             return ask(run.split("-")[3], tmp)
         for d in (d for d in Path(tmp).iterdir() if d.name[0].isdigit()):
@@ -39,13 +45,21 @@ def judge(experiment: str, run: str, files: dict[str, str]) -> bool | dict:
         return {d.name.split("-", 1)[1]: ask(d.name.split("-", 1)[1], d) for d in sorted(Path(tmp).iterdir()) if d.name[0].isdigit()}
 
 
+def verdict(experiment: str, result: dict) -> bool | dict:
+    if experiment == "handoff":
+        return result["correct"]
+    if experiment == "unsettled":
+        return {t["task"]: {k: t[k] for k in ("correct", "open", "choice")} for t in result["tasks"]}
+    return {t: x["correct"] for t, x in result["tasks"].items()}
+
+
 def rejudge(experiment: str, names: list[str]) -> int:
     read = lambda f: {r["run"]: r for r in map(json.loads, (HERE / experiment / "runs" / f).read_text().splitlines())}  # noqa: E731
     programs, before = read("programs.jsonl"), read("results.jsonl")
     names = names or sorted(programs)
     with ThreadPoolExecutor(4) as pool:
-        verdicts = list(pool.map(lambda n: judge(experiment, n, programs[n]["files"]), names))
-    old = [before[n]["correct"] if experiment == "handoff" else {t: x["correct"] for t, x in before[n]["tasks"].items()} for n in names]
+        verdicts = list(pool.map(lambda n: judge(experiment, n, programs[n]["files"], before[n]), names))
+    old = [verdict(experiment, before[n]) for n in names]
     different = [(n, a, b) for n, a, b in zip(names, old, verdicts) if a != b]
     for d in different:
         print("different", *d)

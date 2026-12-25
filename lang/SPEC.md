@@ -129,12 +129,13 @@ This is testing, not proof. "No violation in 1,001 states" says nothing about lo
 faults at once. It does not say that the invariants are the right ones, or that the real outside party behaves like
 the declared effect. An operation that runs *before* an effect lands is not modelled.
 
-**What nothing decides.** When a change passes, the tool looks for choices in it that no rule makes. It makes small variants of
+**What nothing decides.** `edit --ask` looks for choices in a change that no rule makes. It makes small variants of
 each changed routine: rows read from last to first, results given out in the opposite order, a division rounded up, a number
 one higher, a comparison that includes its boundary or not. A variant that every law and invariant accepts, and that behaves
 differently in some small case, is shown with that case, at most three for each change. Tests do not count here, because whoever makes
 a choice alone usually writes the test for it. A question is not an error: the tool cannot know whether the task settles it. No
-question does not mean that nothing is open.
+question does not mean that nothing is open. It is off unless asked for, because one sentence in the job description did as well in
+[our experiment](experiments/unsettled/RESULTS.md).
 
 ## 8. Changing a program
 

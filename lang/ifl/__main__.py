@@ -39,6 +39,7 @@ def build() -> argparse.ArgumentParser:
     edit.add_argument("--since", metavar="REV", help="the edits were written for REV: refuse only if later changes touch the same things")
     edit.add_argument("--change-contracts", action="store_true", help="allow changes to invariants, laws, ensures and flows")
     edit.add_argument("--dry-run", action="store_true", help="report what would happen, and change nothing")
+    edit.add_argument("--ask", action="store_true", help="also show, with small cases, choices of this change that no law or invariant makes")
     sub.add_parser("check", help="type-check, run tests, test laws, explore")
     attempt = sub.add_parser("try", help="try expressions for an open ?HOLE, and show what tells them apart")
     attempt.add_argument("hole")
@@ -93,7 +94,7 @@ def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
         if args.command == "try":
             return project.attempt(args.hole, args.options)
         if args.command == "edit":
-            return project.edit(stdin, args.at, args.change_contracts, args.dry_run, args.since)
+            return project.edit(stdin, args.at, args.change_contracts, args.dry_run, args.since, args.ask)
         program = project.whole(project.load())
     if args.command == "convert" and args.to == "graph":
         return True, json.dumps(program, indent=1)
@@ -158,7 +159,7 @@ TOOLS: dict[str, tuple[str, dict[str, Any], list[str]]] = {
     "deps": ("What a declaration, Table.field or effect depends on and affects.", {"name": _TEXT}, ["name"]),
     "edit": (
         f"Apply edits, all or nothing, check, and commit if everything passes. Edits:\n{HELP}",
-        {"edits": _TEXT, "at": _TEXT, "since": _TEXT, "change_contracts": _FLAG, "dry_run": _FLAG},
+        {"edits": _TEXT, "at": _TEXT, "since": _TEXT, "change_contracts": _FLAG, "dry_run": _FLAG, "ask": _FLAG},
         ["edits"],
     ),
     "check": ("Type-check, run the tests and explore for violations.", {}, []),
@@ -177,7 +178,7 @@ TOOLS: dict[str, tuple[str, dict[str, Any], list[str]]] = {
 
 def call_tool(root: str, name: str, given: dict[str, Any]) -> tuple[bool, str]:
     argv = ["-C", root, name]
-    for flag in ("at", "since", "change_contracts", "dry_run"):
+    for flag in ("at", "since", "change_contracts", "dry_run", "ask"):
         if given.get(flag):
             argv += [f"--{flag.replace('_', '-')}", *([given[flag]] if flag in ("at", "since") else [])]
     argv += [given[key] for key in ("name", "revision", "args", "steps", "topic", "hole", "kind", "text") if key in given]

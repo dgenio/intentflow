@@ -1,6 +1,6 @@
 # Tools
 
-`./py overview` lists everything. `./py show ADDRESS...` prints entities, with statement numbers for functions. `./py uses NAME` says where a function, field, table, effect or status is mentioned. `./py check` checks syntax, runs `tests.json` and explores. When a change passes, it may list choices that the change makes and that no rule makes, each with a small case. Compare them with the task.
+`./py overview` lists everything. `./py show ADDRESS...` prints entities, with statement numbers for functions. `./py uses NAME` says where a function, field, table, effect or status is mentioned. `./py check` checks syntax, runs `tests.json` and explores. `./py check --ask` also lists choices that a change makes and that no rule makes, each with a small case.
 
 `./py edit` reads edits from stdin, applies them all or nothing if the result parses, and then checks. An address is a name (`ship`, `OPERATIONS`), a dictionary entry (`TABLES.Order.status`, `INVARIANTS.one_open`), or a statement by its number (`ship/2`, `ship/4.1`):
 

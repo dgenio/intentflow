@@ -80,6 +80,7 @@ Sigil's author measured 4.7 to 4.9 times Python's tokens on one task.
   it as a question to whoever knows the requirement.
 - That agents go ahead on incomplete tasks is known: [Ambig-SWE](https://arxiv.org/abs/2502.13069) finds that models have trouble telling
   well-specified from underspecified instructions. Our idiom experiment found the same habit: 25 of 30.
+  With several gaps in one short session it nearly vanished: 3 of 24.
 
 In two searches we did not find work that feeds such survivors back to an agent while it edits and measures whether it then names
-the open point. [The experiment](../experiments/unsettled/PROTOCOL.md) compares this with one sentence of instruction.
+the open point. We measured it, and [it did not beat one sentence of instruction](../experiments/unsettled/RESULTS.md).

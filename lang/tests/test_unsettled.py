@@ -50,11 +50,16 @@ add
 """
 
 
+class Asking(Project):
+    def edit(self, text, **options):
+        return super().edit(text, **{"ask": True, **options})
+
+
 @pytest.fixture
 def shop(tmp_path):
     (tmp_path / "program.json").write_text(json.dumps(parse_program(SHOP)))
     (tmp_path / "explore.json").write_text(CONFIG)
-    return Project(tmp_path)
+    return Asking(tmp_path)
 
 
 def asked(report):
@@ -88,10 +93,9 @@ def test_rounding_ties_and_limits(shop, edit, says):
     assert ok and any(says in line for line in asked(report)), report
 
 
-def test_nothing_to_ask(shop, monkeypatch):
+def test_nothing_to_ask(shop):
     assert "by no rule" not in shop.edit("add\n  fn twice(n: int) -> int {\n    return n + n\n  }")[1]
-    monkeypatch.setenv("IFL_ASK", "no")
-    assert "by no rule" not in shop.edit(SPLIT)[1]
+    assert "by no rule" not in shop.edit(SPLIT, ask=False)[1]
 
 
 def test_what_was_there_before_is_not_asked(shop):
@@ -112,9 +116,10 @@ def python(tmp_path, *changes):
     return cli.check(tmp_path)
 
 
-def test_the_same_for_python_and_only_once(tmp_path):
+def test_the_same_for_python_and_only_once(tmp_path, monkeypatch):
     fee = 'def fee(db, cents: "int"):\n    return cents * 3 // 100\n\n\nFUNCTIONS = [fee]'
     limit = '    if len(db.all("Slot", lambda s: s.shelf == shelf)) >= 3:\n        raise Fail("too_many")\n    return db.insert("Slot"'
+    monkeypatch.setenv("IFL_ASK", "yes")
     ok, report = python(tmp_path, ("FUNCTIONS = []", fee), ('    return db.insert("Slot"', limit))
     assert ok and any("rounded up" in x for x in asked(report)) and any("With 4 for 3 (take" in x for x in asked(report)), report
     assert "by no rule" not in cli.check(tmp_path)[1]

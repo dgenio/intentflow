@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -264,7 +265,7 @@ class Project:
 
     # -- changing
     def edit(
-        self, text: str, at: str | None = None, change_contracts: bool = False, dry_run: bool = False, since: str | None = None
+        self, text: str, at: str | None = None, change_contracts: bool = False, dry_run: bool = False, since: str | None = None, ask: bool = False
     ) -> Result:
         """Apply edits atomically and check whatever they could have broken."""
         if self.is_text:
@@ -301,11 +302,13 @@ class Project:
         ok &= kept
         report += "".join(f"\n{line}" for line in lines)
         rev = revision(new)
+        if ok and (ask or os.environ.get("IFL_ASK") == "yes"):
+            report += self.unsettled(head, new, changed)
         if dry_run:
             return ok, f"{diff}\n\n{report}\ndry run: nothing was changed"
         if ok:
             self.commit(new, change)
-            return True, f"{diff}\n\n{report}{self.unsettled(head, new, changed)}\ncommitted revision {rev}"
+            return True, f"{diff}\n\n{report}\ncommitted revision {rev}"
         self.reject(change, revision(old), report)
         self.draft.write_text(json.dumps(new, indent=1) + "\n")
         self.pending.write_text(json.dumps(change, indent=1) + "\n")

@@ -13,7 +13,6 @@ This works on any `App`. Where variants come from depends on the language: `vari
 from __future__ import annotations
 
 import json
-import os
 from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass
@@ -219,9 +218,7 @@ def accepted(app: App, laws: list[str], samples: dict[str, list], seed: list[dic
 
 
 def questions(app: App, options: Iterator[Variant], laws: Callable[[str], list[str]], config: dict[str, Any]) -> list[str]:
-    """At most one line for each kind of choice in a routine, and MOST in all. IFL_ASK=no turns them off."""
-    if os.environ.get("IFL_ASK") == "no":
-        return []
+    """At most one line for each kind of choice in a routine, and MOST in all."""
     seed, samples = config.get("seed", []), config.get("samples", {})
     found: dict[tuple[str, int], tuple[Case | None, int, str]] = {}
     for option in sorted(options, key=lambda v: v.rank):

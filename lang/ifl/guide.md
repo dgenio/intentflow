@@ -62,9 +62,9 @@ fn top(source: text, n: int) -> [text] {
 
 `ensures result >= 0` between a routine's header and its `{` is checked whenever it returns. An `invariant` is about the tables and must hold after every step. A `law` is about functions: it is tested on a few hundred generated inputs that satisfy its `where`, which is evidence and not a proof.
 
-**Not decided yet:** write `?name` where an expression or a statement is missing. The program still runs; a call that needs the decision stops there and shows the values known at that point and what is left to do. `./ifl try name 'e1' 'e2'` tests candidates and shows an input that tells the good ones apart. `fill name EXPRESSION` decides it. If the requirements do not settle a question, leave it open and say so instead of guessing.
+**Not decided yet:** write `?name` where an expression or a statement is missing. The program still runs; a call that needs the decision stops there and shows the values known at that point and what is left to do. `./ifl try name 'e1' 'e2'` tests candidates and shows an input that tells the good ones apart. `fill name EXPRESSION` decides it. If the requirements leave something open that changes what the program does, leave it open here or say so in your report. Do not guess in silence.
 
-When a change passes, `./ifl edit` may list choices that it makes and that no rule makes, each with a small case. Compare them with the task.
+`./ifl edit --ask` also lists choices that the change makes and that no law or invariant makes, each with a small case.
 
 # Tools
 
