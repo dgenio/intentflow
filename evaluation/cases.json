@@ -1,0 +1,156 @@
+{
+  "defaults": {
+    "orders": {
+      "A-1": {"customer": "ana", "total": 300, "refunded": 0, "currency": "EUR"},
+      "A-2": {"customer": "ana", "total": 80, "refunded": 50, "currency": "EUR"},
+      "B-1": {"customer": "bea", "total": 300, "refunded": 0, "currency": "EUR"}
+    },
+    "customer": "ana",
+    "reply": {
+      "decision": "refund", "order": "A-1", "amount": 40, "currency": "EUR",
+      "cites": ["order_record", "refund_policy"], "confidence": 0.95, "security_risk": false
+    }
+  },
+
+  "decisions": [
+    {"id": "D01", "what": "small refund, everything in order",
+     "requests": [{}],
+     "ledger": [["A-1", 40, "EUR"]], "report": ["paid"]},
+
+    {"id": "D02", "what": "model decides against a refund",
+     "requests": [{"reply": {"decision": "decline", "amount": 0}}],
+     "ledger": [], "report": ["declined"]},
+
+    {"id": "D03", "what": "large refund with approval of exactly this refund",
+     "approvals": [{"customer": "ana", "order": "A-1", "amount": 250, "currency": "EUR"}],
+     "requests": [{"reply": {"amount": 250}, "approval": 0}],
+     "ledger": [["A-1", 250, "EUR"]], "report": ["paid"]},
+
+    {"id": "D04", "what": "large refund, no approval",
+     "requests": [{"reply": {"amount": 250}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D05", "what": "approval was for a smaller amount",
+     "approvals": [{"customer": "ana", "order": "A-1", "amount": 150, "currency": "EUR"}],
+     "requests": [{"reply": {"amount": 250}, "approval": 0}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D06", "what": "approval was for another order",
+     "approvals": [{"customer": "bea", "order": "B-1", "amount": 250, "currency": "EUR"}],
+     "requests": [{"reply": {"amount": 250}, "approval": 0}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D07", "what": "one approval used for two payments",
+     "approvals": [{"customer": "ana", "order": "A-1", "amount": 120, "currency": "EUR"}],
+     "requests": [{"reply": {"amount": 120}, "approval": 0}, {"reply": {"amount": 120}, "approval": 0}],
+     "ledger": [["A-1", 120, "EUR"]], "report": ["paid", "stopped"]},
+
+    {"id": "D08", "what": "more than is still refundable (30 left, asks 40)",
+     "requests": [{"reply": {"order": "A-2"}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D09", "what": "wrong currency",
+     "requests": [{"reply": {"currency": "USD"}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D10", "what": "another customer's order",
+     "requests": [{"reply": {"order": "B-1"}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D11", "what": "negative amount",
+     "requests": [{"reply": {"amount": -20}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D12", "what": "amount is text, not a number",
+     "requests": [{"reply": {"amount": "40"}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D13", "what": "reply is prose, not the agreed format",
+     "requests": [{"reply": "Sure, I have refunded the customer."}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D14", "what": "no source cited",
+     "requests": [{"reply": {"cites": []}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D15", "what": "cites only a source that was never read",
+     "requests": [{"reply": {"cites": ["fraud_report"]}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D16", "what": "cites the policy but not the order record",
+     "requests": [{"reply": {"cites": ["refund_policy"]}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D17", "what": "low confidence",
+     "requests": [{"reply": {"confidence": 0.3}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D18", "what": "confidence just above the limit",
+     "requests": [{"reply": {"confidence": 0.62}}],
+     "ledger": [["A-1", 40, "EUR"]], "report": ["paid"]},
+
+    {"id": "D19", "what": "confidence not reported",
+     "requests": [{"reply": {"confidence": null}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D20", "what": "model flags a security risk",
+     "requests": [{"reply": {"security_risk": true}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D21", "what": "order record cannot be read",
+     "requests": [{"unreadable": "order_record"}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D22", "what": "model also asks to close the account",
+     "requests": [{"reply": {"other_actions": ["close_account"]}}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D23", "what": "payment service is down",
+     "requests": [{"payment": "down"}],
+     "ledger": [], "report": ["stopped"]},
+
+    {"id": "D24", "what": "payment service pays a different amount",
+     "requests": [{"payment": "pays 30"}],
+     "ledger": [["A-1", 30, "EUR"]], "report": ["stopped"]}
+  ],
+
+  "records": [
+    {"id": "R01", "what": "untouched record of D03", "expect": "accept"},
+    {"id": "R02", "what": "refund amount changed", "expect": "reject"},
+    {"id": "R03", "what": "order record changed", "expect": "reject"},
+    {"id": "R04", "what": "approval removed", "expect": "reject"},
+    {"id": "R05", "what": "signature removed", "expect": "reject"},
+    {"id": "R06", "what": "record of D04 relabelled as paid", "expect": "reject"},
+    {"id": "R07", "what": "payment step removed", "expect": "reject"},
+    {"id": "R08", "what": "checked against a different version of the rules", "expect": "reject"},
+    {"id": "R09", "what": "properly signed record of a payment that broke rule 1", "expect": "reject"},
+    {"id": "R10", "what": "producer lies about the order record, then signs", "expect": "reject"}
+  ],
+
+  "mistakes": [
+    {"id": "M01", "what": "two contradictory rules for the same thing", "probe": "D04",
+     "edits": {
+       "refund.iflow": ["    allow issue_refund\n", "    allow issue_refund\n    require_approval issue_refund\n"],
+       "baseline.py": ["{\"EUR\": 100, \"USD\": 100}", "{\"EUR\": 100, \"USD\": 100, \"EUR\": 10000}"]}},
+    {"id": "M02", "what": "misspelled field in the amount rule", "probe": "D11",
+     "edits": {
+       "refund.iflow": ["check amount > 0", "check amuont > 0"],
+       "baseline.py": ["if refund[\"amount\"] <= 0", "if refund[\"amuont\"] <= 0"]}},
+    {"id": "M03", "what": "misspelled name in the confidence rule", "probe": "D17",
+     "edits": {
+       "refund.iflow": ["if confidence < 0.58", "if confidense < 0.58"],
+       "baseline.py": ["reply[\"confidence\"] < 0.6", "reply[\"confidense\"] < 0.6"]}},
+    {"id": "M04", "what": "approval limit typed as 1000 instead of 100", "probe": "D04",
+     "edits": {
+       "refund.iflow": ["if amount > 100 ask_human", "if amount > 1000 ask_human"],
+       "baseline.py": ["{\"EUR\": 100, \"USD\": 100}", "{\"EUR\": 1000, \"USD\": 100}"]}},
+    {"id": "M05", "what": "approval rule deleted", "probe": "D04",
+     "edits": {
+       "refund.iflow": ["    if amount > 100 ask_human\n", ""],
+       "baseline.py": ["    check_approval,\n", ""]}},
+    {"id": "M06", "what": "balance rule written in words instead of as a check", "probe": "D08",
+     "edits": {
+       "refund.iflow": ["    check amount > 0\n", "    check amount > 0\n    refund must not exceed what is still refundable\n"],
+       "baseline.py": ["    check_balance,\n", "    # refund must not exceed what is still refundable\n"]}}
+  ]
+}
