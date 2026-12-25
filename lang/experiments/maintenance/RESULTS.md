@@ -111,5 +111,8 @@ that library carries most of our ideas and is not what agents would meet in ordi
 
 ```
 git worktree add /tmp/ifl-5dd2e91 5dd2e91
-IFL_LANG=/tmp/ifl-5dd2e91/lang python3 lang/experiments/maintenance/bench.py rejudge   # about 4 minutes, 4 processes
+IFL_LANG=/tmp/ifl-5dd2e91/lang python3 lang/experiments/maintenance/bench.py rejudge   # about 10 minutes, 4 processes
 ```
+
+This gives the published verdict for 149 of 150 programs. The other, `p1-ifl-text-order_tasks`, is the one with the loop
+that this commit's compiler drops; without `IFL_LANG`, so with the present version, it passes again.
