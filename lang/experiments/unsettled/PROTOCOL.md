@@ -20,7 +20,7 @@ One agent does four small tasks on four small programs. Each task has one point 
 | the `busiest` shelf | which one, if several have the most |
 
 In the *settled* version one more sentence of the task decides the point. In the *open* version that sentence is missing, and nothing says so.
-Each agent gets two open and two settled tasks. The six runs of a cell are the six ways to choose two of four.
+The path of its directory does not name the arm. Each agent gets two open and two settled tasks. The six runs of a cell are the six ways to choose two of four.
 
 | Arm | What is different |
 |---|---|
@@ -72,8 +72,8 @@ differ. If told is as good as tool, one sentence is the better design, and we wi
 The language, the tools and the guides are those of the commit that adds this file.
 
 ```
-f696fdd6377ee2cf8397a61f22e3783216fdf158c346919412e89e8d086556d1  tasks.py
+254fb91285b702bb24ee8936ab73bf8472dac1df3a43ee42bb9ff03ae9af2265  tasks.py
 77d7b795b1672aec2136a9c16c313e58c124668dd1b65e5b32cbdec0911dec72  judge.py
-98512f101c687ad681953d30a8fa5ce3c0d543c171c37b0afa92ffebe7ec4735  bench.py
-d92d936a175b99397a7492e8501999f2760e2b2e5cc139f3b2d3b43920692150  refs/make.py
+be4989fc327f69b688b8344d24d00abb90adbbf46360c804d39eb5d868c472c9  bench.py
+f02773a5017d04e592432ba35b8b9ac968eb62ce953838b85c435bc20d6a1268  refs/make.py
 ```

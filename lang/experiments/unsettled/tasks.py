@@ -72,10 +72,10 @@ def fee(start: Callable, settled: bool) -> str:
 
 
 def too_many(start: Callable, settled: bool) -> str:
-    def member(credits: int = 40) -> Any:
+    def member(credits: int = 60) -> Any:
         call = start()
         call("enrol", name="ann")
-        call("add_lesson", title="yoga", seats=30)
+        call("add_lesson", title="yoga", seats=60)
         call("add_lesson", title="box", seats=1)
         if credits:
             call("top_up", member="Member-1", credits=credits)
@@ -83,15 +83,14 @@ def too_many(start: Callable, settled: bool) -> str:
 
     book = {"member": "Member-1", "lesson": "Lesson-1"}
     call, limit = member(), 0
-    while limit <= 20 and (got := call("book", **book)) == f"Booking-{limit + 1}":
+    while limit <= 40 and (got := call("book", **book)) == f"Booking-{limit + 1}":
         limit += 1
-    if limit > 20:
-        return "no limit up to 20"
+    need(limit <= 40, "no limit up to 40")
     need(got == "fails too_many" and limit > 0, f"booking {limit + 1} gives {got}")
     need(limit == 3 or not settled, f"at most {limit} open bookings")
     call("cancel", booking="Booking-1")
     need(call("book", **book) == f"Booking-{limit + 1}", "a cancelled booking still counts")
-    call("attend", booking="Booking-2" if limit > 1 else "Booking-2")
+    call("attend", booking="Booking-2")
     need(call("book", **book) == f"Booking-{limit + 2}", "an attended booking still counts")
     call = member(limit)
     for _ in range(limit):

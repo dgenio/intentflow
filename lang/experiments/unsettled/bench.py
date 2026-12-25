@@ -5,6 +5,7 @@
     python bench.py judge LANG-ARM-N...
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -61,6 +62,11 @@ def visible() -> dict:
     return module.VISIBLE
 
 
+def place(run: str) -> Path:
+    """The path must not tell an agent which arm it is in."""
+    return RUNS / f"e4-{hashlib.sha256(run.encode()).hexdigest()[:8]}"
+
+
 def program(lang: str, domain: str, d: Path) -> None:
     base = IDIOMS / "programs" / domain
     if lang == "ifl":
@@ -75,7 +81,7 @@ def program(lang: str, domain: str, d: Path) -> None:
 def person(run: str) -> Path:
     lang, arm, n = run.split("-")
     assert arm in ARMS
-    work, tests, names = RUNS / f"e4-{run}", visible(), []
+    work, tests, names = place(run), visible(), []
     (work / "tmp").mkdir(parents=True)
     turn = int(n) - 1
     for i in range(4):
@@ -105,7 +111,7 @@ def person(run: str) -> Path:
 def judge(run: str) -> list[dict]:
     lang, arm, n = run.split("-")
     env, out = {**os.environ, "IFL_LANG": str(RT)}, []
-    for d in sorted(d for d in (RUNS / f"e4-{run}").iterdir() if d.name[0].isdigit()):
+    for d in sorted(d for d in place(run).iterdir() if d.name[0].isdigit()):
         name = d.name.split("-", 1)[1]
         is_open = [t.name for t in TASKS].index(name) in OPEN[int(n)]
         got = subprocess.run([sys.executable, str(HERE / "judge.py"), lang, name, "open" if is_open else "settled", str(d)], capture_output=True, text=True, env=env)
@@ -126,7 +132,7 @@ if __name__ == "__main__":
         runtime()
     for name in rest:
         if command == "person":
-            print(person(name))
+            print(name, person(name))
         else:
             for r in judge(name):
                 print(json.dumps(r))

@@ -64,7 +64,9 @@ def one(job: tuple) -> str | None:
     task = next(t for t in TASKS if t.name == name)
     with tempfile.TemporaryDirectory() as d:
         bench.program(lang, task.domain, Path(d))
-        if lang == "ifl":
+        if not text:
+            report = "unchanged"
+        elif lang == "ifl":
             ok, report = Project(d).edit(text)
         else:
             for file, source in edit.apply(Path(d), text).items():
@@ -82,6 +84,7 @@ if __name__ == "__main__":
         for name, cases in CASES.items() for i, case in enumerate(cases)
         for k, (lang, forms) in enumerate((("ifl", IFL), ("python", PYTHON))) for settled in (False, True)
     ]  # fmt: skip
+    jobs += [(lang, t.name, "unchanged", settled, False, "", False) for t in TASKS for lang in ("ifl", "python") for settled in (False, True)]
     wrong = [w for w in map(one, jobs) if w]
     print("\n".join(wrong) or f"all {len(jobs)} as expected")
     sys.exit(bool(wrong))
