@@ -116,11 +116,11 @@ open("trace_ed25519.pub", "wb").write(
 ### Signing and verifying
 
 ```bash
-# Sign with the private key (PEM path). Combine with --sign-trace to add an
-# HMAC entry too, or use it alone for public-key-only sealing.
+# --sign-trace signs with whichever keys are set: this private key (a PEM path),
+# IFLOW_TRACE_KEY for an HMAC entry, or both.
 export IFLOW_TRACE_SIGNING_KEY="trace_ed25519.pem"
 export IFLOW_TRACE_KEY_ID="ed-2026-07"        # optional; labels the entry
-intentflow run program.iflow --sign-trace-key --trace-out witness.json
+intentflow run program.iflow --sign-trace --trace-out witness.json
 
 # Verify with only the PUBLIC key — no secret in the environment.
 export IFLOW_TRACE_PUBLIC_KEY="trace_ed25519.pub"

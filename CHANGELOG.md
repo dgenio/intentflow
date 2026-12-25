@@ -61,6 +61,8 @@ witness or a bug report could not say which code produced it.
 - `schemas/result.schema.json` describes failed results and the digests.
 - Install instructions and missing-dependency errors no longer point to PyPI,
   where the package does not exist.
+- `docs/trace-signing.md` used a flag that does not exist (`--sign-trace-key`). A
+  test now parses every documented command.
 - Documentation described the skipped-verification gap (#160) as open after it
   was fixed, and claimed `must include <phrase>` was machine-checked for any
   phrase.

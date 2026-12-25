@@ -9,11 +9,13 @@ cannot drift from the implemented grammar (see #14, #15).
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 import pytest
 
 from intentflow.analyzer import analyze_program, errors_in
+from intentflow.cli import build_parser
 from intentflow.parser import parse_source
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
@@ -58,3 +60,22 @@ def test_quickstart_goal_validates_clean() -> None:
     )
     program = parse_source(triage.strip())
     assert errors_in(analyze_program(program)) == []
+
+
+def test_documented_commands_use_flags_that_exist() -> None:
+    commands = []
+    for path in [DOCS.parent / "README.md", *sorted(DOCS.glob("*.md"))]:
+        for block in re.findall(r"```bash\n(.*?)```", path.read_text(encoding="utf-8"), re.DOTALL):
+            for line in block.replace("\\\n", " ").splitlines():
+                _, found, arguments = line.partition("intentflow ")
+                if found and re.fullmatch(r"(\w+=\S+ )*", line[: line.index(found)]):
+                    commands.append((path.name, arguments))
+    assert len(commands) > 30
+    unknown = []
+    for name, arguments in commands:
+        try:
+            build_parser().parse_args(shlex.split(arguments, comments=True))
+        except SystemExit as exc:
+            if exc.code:  # --help exits 0
+                unknown.append(f"{name}: intentflow {arguments}")
+    assert unknown == []
