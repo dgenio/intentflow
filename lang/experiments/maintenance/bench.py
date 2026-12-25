@@ -123,8 +123,9 @@ def prepare(arm: str, name: str, run: str) -> Path:
     (work / "tmp").mkdir()
     (work / "START.md").write_text(START.format(dir=work))
     script = work / tool
+    home = RUNTIME.parent / "rt-v1" if arm == "ifl-v1" else RUNTIME
     script.write_text(
-        f'#!/bin/sh\nexport PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="{RUNTIME.parent / 'rt-v1' if arm == 'ifl-v1' else RUNTIME}"\nexec python3 -m {module} -C "$(dirname "$0")" '
+        f'#!/bin/sh\nexport PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="{home}"\nexec python3 -m {module} -C "$(dirname "$0")" '
         + ("check" if tool == "check" else '"$@"')
         + "\n"
     )

@@ -1,7 +1,9 @@
 """The commands that we ask a stranger to run do what the text beside them says."""
 
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -24,7 +26,9 @@ def test_every_block_is_covered():
 @pytest.mark.parametrize("block, shows", list(zip(BLOCKS, SHOWS)))
 def test_tour(block, shows, tmp_path):
     script = block.replace("/tmp/ledger", str(tmp_path / "ledger"))
-    done = subprocess.run(["bash", "-c", script], cwd=LANG, capture_output=True, text=True)
+    (tmp_path / "python3").symlink_to(sys.executable)  # not whichever Python comes first here
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    done = subprocess.run(["bash", "-c", script], cwd=LANG, env=env, capture_output=True, text=True)
     assert "Traceback" not in done.stderr
     for text in shows:
         assert text in done.stdout, done.stdout[-3000:]
