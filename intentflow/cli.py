@@ -23,6 +23,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from intentflow._version import __version__
 from intentflow.analyzer import analyze_program, errors_in, warnings_in
@@ -150,6 +151,12 @@ def cmd_compile(args: argparse.Namespace) -> int:
 WITNESS_ARTIFACT = "intentflow-trace"
 
 
+def _witness_id(result: dict) -> str:
+    """The run's trace id. A pipeline has one per stage, so its record is
+    identified by a hash of the whole result."""
+    return result.get("trace_id") or plan_hash(result)
+
+
 def build_witness_envelope(document: dict, result: dict, backend_name: str, program) -> dict:
     """The canonical on-disk witness: one run result wrapped with provenance.
 
@@ -162,7 +169,7 @@ def build_witness_envelope(document: dict, result: dict, backend_name: str, prog
     return {
         "artifact": WITNESS_ARTIFACT,
         "intentflow_version": __version__,
-        "trace_id": result.get("trace_id") or plan_hash(result),
+        "trace_id": _witness_id(result),
         "timestamp": _dt.datetime.now(_dt.timezone.utc).isoformat(),
         "source": program.source_name,
         "source_hash": source_hash(program.source_text),
@@ -204,7 +211,7 @@ def _write_trace_artifact(
     directory = Path(trace_dir)
     directory.mkdir(parents=True, exist_ok=True)
     label = result.get("goal") or result.get("pipeline") or "run"
-    trace_id = result.get("trace_id") or plan_hash(result)
+    trace_id = _witness_id(result)
     timestamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     path = directory / f"{label}-{timestamp}-{trace_id}.json"
     envelope = build_witness_envelope(document, result, backend_name, program)
@@ -573,20 +580,27 @@ def cmd_explain(args: argparse.Namespace) -> int:
     return 0
 
 
-def _load_trace_artifact(path: str) -> dict:
-    try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        print(f"error: trace file not found: {path}", file=sys.stderr)
-        raise SystemExit(2)
-    except json.JSONDecodeError as exc:
-        print(f"error: trace file is not valid JSON: {exc}", file=sys.stderr)
-        raise SystemExit(2)
-    return payload
+#: What reading an edited or damaged witness can raise: wrong shapes, text that
+#: is not UTF-8 or JSON (``ValueError``), and nesting too deep to parse.
+_MALFORMED = (AttributeError, KeyError, TypeError, ValueError, RecursionError)
+
+
+def _malformed(exc: Exception) -> int:
+    print(f"error: malformed witness ({type(exc).__name__}: {exc})", file=sys.stderr)
+    return 2
 
 
 def cmd_replay(args: argparse.Namespace) -> int:
-    artifact = _load_trace_artifact(args.trace)
+    try:
+        return _replay(json.loads(Path(args.trace).read_text(encoding="utf-8")), args)
+    except FileNotFoundError:
+        print(f"error: trace file not found: {args.trace}", file=sys.stderr)
+        raise SystemExit(2)
+    except _MALFORMED as exc:
+        return _malformed(exc)
+
+
+def _replay(artifact: Any, args: argparse.Namespace) -> int:
     if not (isinstance(artifact, dict) and artifact.get("artifact") == WITNESS_ARTIFACT):
         print(
             "error: not an IntentFlow witness envelope; produce one with "
@@ -710,7 +724,7 @@ def _is_trace_stream(text: str) -> bool:
     )
 
 
-def _audit_stream(path: str, program_digests: set[str], require_signed: bool) -> int:
+def _audit_stream(text: str, program_digests: set[str], require_signed: bool) -> int:
     """Chain-verify a streamed JSONL trace and report complete vs prefix.
 
     A stream has no seal and no result, so this is a weaker check than auditing
@@ -722,7 +736,6 @@ def _audit_stream(path: str, program_digests: set[str], require_signed: bool) ->
             file=sys.stderr,
         )
         return 1
-    text = Path(path).read_text(encoding="utf-8")
     try:
         report = verify_trace_stream(text)
     except json.JSONDecodeError as exc:
@@ -759,16 +772,19 @@ def cmd_audit(args: argparse.Namespace) -> int:
     except FileNotFoundError:
         print(f"error: result file not found: {args.result}", file=sys.stderr)
         return 2
-    program = _load(args.file)
-    document = _compile_or_fail(program)
-    if _is_trace_stream(text):
-        digests = {plan_digest(plan) for plan in document["goals"]}
-        return _audit_stream(args.result, digests, args.require_signed)
+    except UnicodeDecodeError as exc:
+        return _malformed(exc)
+    document = _compile_or_fail(_load(args.file))
     try:
-        envelope = json.loads(text)
-    except json.JSONDecodeError as exc:
-        print(f"error: result file is not valid JSON: {exc}", file=sys.stderr)
-        return 2
+        if _is_trace_stream(text):
+            digests = {plan_digest(plan) for plan in document["goals"]}
+            return _audit_stream(text, digests, args.require_signed)
+        return _audit_witness(document, json.loads(text), args.require_signed)
+    except _MALFORMED as exc:
+        return _malformed(exc)
+
+
+def _audit_witness(document: dict, envelope: Any, require_signed: bool) -> int:
     # Both --trace-dir and --trace-out write the one canonical witness envelope,
     # so unwrapping is a single check — no shape sniffing.
     if not (isinstance(envelope, dict) and envelope.get("artifact") == WITNESS_ARTIFACT):
@@ -784,27 +800,18 @@ def cmd_audit(args: argparse.Namespace) -> int:
     # HMAC seals, IFLOW_TRACE_PUBLIC_KEY (PEM) for Ed25519 seals.
     sign_key, keys = _verify_keys()
     verifiers = _verify_public_keys()
-    try:
-        report = audit_document(
-            document, result, sign_key, keys, verifiers, args.require_signed
-        )
-    except (AttributeError, KeyError, TypeError) as exc:
-        print(
-            f"error: malformed witness ({type(exc).__name__}: {exc})", file=sys.stderr
-        )
-        return 2
+    report = audit_document(document, result, sign_key, keys, verifiers, require_signed)
     # The envelope is outside the sealed trace. Its status is what a dashboard
     # is most likely to read, so it may not disagree with the audited result.
-    for key in ("status", "trace_id"):
-        if key == "trace_id" and "pipeline" in result:
-            continue
-        if envelope.get(key) != result.get(key):
+    expected = {"status": result.get("status"), "trace_id": _witness_id(result)}
+    for key, value in expected.items():
+        if envelope.get(key) != value:
             report["conformant"] = False
             report.setdefault("violations", []).append(
                 {
                     "code": "R1",
                     "message": f"envelope {key} {envelope.get(key)!r} differs from "
-                    f"the result's {result.get(key)!r}",
+                    f"the result's {value!r}",
                 }
             )
     print(json.dumps(report, indent=2))

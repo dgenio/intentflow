@@ -71,7 +71,8 @@ a different program. 0.2 closes both:
 - `run_completed` and `run_failed` record `result_digest`, the SHA-256 of the
   result without `trace`, `trace_chain`, `trace_id`, `summary.trace_id`,
   `failure`, and `failure_receipt`.
-- `trace_id` is derived from `plan_digest` and the chain root.
+- `trace_id` is derived from `plan_digest` and the chain root. A pipeline has one
+  per stage; its witness file carries a hash of the whole result instead.
 - Trace events, the seal, its signature entries, `failure`, and the pipeline level
   of a result may hold only the fields listed in the schema. Nothing would commit
   to any other field, so the auditor rejects it (`T3`, `R1`, `P4`).
