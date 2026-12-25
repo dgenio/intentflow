@@ -68,3 +68,18 @@ These results shaped the design and lowered our expectations.
 [A2X](https://github.com/CanadianCowboy/a2x) is a message format between agents. [Fluxon](https://github.com/fluxon-lang/fluxon)
 and [Sigil](https://github.com/pzalutski-pixel/sigil-lang) are text languages for agents without this kind of checking;
 Sigil's author measured 4.7 to 4.9 times Python's tokens on one task.
+
+## Showing what a change decides by itself
+
+`ifl/unsettled.py` shows choices in a change that no rule makes. Its parts are known:
+
+- [ClarifyGPT](https://arxiv.org/abs/2310.10996) samples several solutions, runs them on generated inputs and takes a difference in
+  output as a sign of an ambiguous requirement. It then asks the user. We make the variants ourselves from one solution, without a model.
+- Mutation testing asks which small changes to a program no test notices. For specifications, [work on formalising intent](https://arxiv.org/abs/2406.09757)
+  changes *outputs* and asks whether a postcondition refuses them. Both read a survivor as a weak test or
+  specification. We read it as a question to whoever knows the requirement.
+- [ClarifyCoder](https://arxiv.org/abs/2504.16331) reports that code models answered more than 63% of ambiguous tasks with code and without asking. Our idiom experiment
+  found the same habit: 25 of 30.
+
+We did not find work that feeds such survivors back to an agent while it edits and measures whether it then names the open point.
+[The experiment](../experiments/unsettled/PROTOCOL.md) compares this with one sentence of instruction.

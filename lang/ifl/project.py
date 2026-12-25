@@ -27,6 +27,7 @@ from .edit import EditError, apply, format_edits, parse_edits, references, run, 
 from .host import ProgramError, compile_program
 from .interp import Interpreter
 from .laws import Difference, Samples, compare, show_args, test_law
+from .unsettled import questions, variants
 from .syntax import (
     KINDS,
     Program,
@@ -50,6 +51,9 @@ WORD = {"invariants": "invariant", "laws": "law"}
 
 def load_json(path: Path, default: Any) -> Any:
     return json.loads(path.read_text()) if path.exists() else default
+
+
+ASK = "Does the task settle these? For each one that it does not, say so in your report, or leave it open as a ?hole."
 
 
 def revision(program: Program) -> str:
@@ -301,7 +305,7 @@ class Project:
             return ok, f"{diff}\n\n{report}\ndry run: nothing was changed"
         if ok:
             self.commit(new, change)
-            return True, f"{diff}\n\n{report}\ncommitted revision {rev}"
+            return True, f"{diff}\n\n{report}{self.unsettled(head, new, changed)}\ncommitted revision {rev}"
         self.reject(change, revision(old), report)
         self.draft.write_text(json.dumps(new, indent=1) + "\n")
         self.pending.write_text(json.dumps(change, indent=1) + "\n")
@@ -523,6 +527,22 @@ class Project:
         out.parent.mkdir(exist_ok=True)
         out.write_text(compiled.source)
         return True, f"{report}\nreleased {out.name}"
+
+    def unsettled(self, old: Program, program: Program, changed: set[str]) -> str:
+        """Choices in the changed routines that no rule makes."""
+        whole = self.whole(program)
+        app, compiled = compile_program(whole)
+        facts = compiled.facts
+        ready = {n for n in changed if n in facts and not facts[n].holes}
+        found = questions(
+            app,
+            variants(old, program, ready, lambda p, wrap: compile_program(self.whole(p), wrap)[0]),
+            lambda name: [law for law in whole["laws"] if name in facts[law].calls],
+            load_json(self.root / "explore.json", {}),
+        )
+        if not found:
+            return ""
+        return "\n".join(["", "decided in this change, and by no rule:", *(f"  {line}" for line in found), ASK])
 
     # -- changes that were written for another revision
     def clashes(self, edits: list[dict[str, Any]], since: str) -> str:

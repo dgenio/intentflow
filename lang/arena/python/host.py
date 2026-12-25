@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from ifl.project import check_app
 from ifl.values import Schema
-from ifl.world import App, Fail, World
+from ifl.world import App, Fail, Undecided, World
 
 SCALARS = ("int", "text", "bool")
 
@@ -149,8 +149,8 @@ def _bind(fn: Callable[..., Any], params: dict[str, str]) -> Callable[..., Any]:
     return call
 
 
-def load(root: str | Path) -> App:
-    """Load `app.py` and, if present, `invariants.py` without leaving a cache.
+def load(root: str | Path, instead: str | None = None) -> App:
+    """Load `app.py` (or other source `instead` of it) and, if present, `invariants.py`, without leaving a cache.
 
     They may import a `library.py` that lies beside them."""
     spaces = []
@@ -161,11 +161,17 @@ def load(root: str | Path) -> App:
             path, module = Path(root) / name, types.ModuleType(name[:-3])
             if path.exists():
                 sys.modules[module.__name__] = module
-                exec(compile(path.read_text(), str(path), "exec", dont_inherit=True), module.__dict__)  # noqa: S102
+                source = instead if instead is not None and name == "app.py" else path.read_text()
+                exec(compile(source, str(path), "exec", dont_inherit=True), module.__dict__)  # noqa: S102
             spaces.append(module.__dict__)
     finally:
         sys.path.remove(str(root))
     return app_from(*spaces)
+
+
+def undecided(question: str) -> Any:
+    """Stands where a value is missing that nobody has decided. A call that needs it stops here."""
+    raise Undecided(question, {})
 
 
 def problems(root: Path) -> list[str]:
@@ -190,4 +196,4 @@ def check(root: str | Path) -> tuple[bool, str]:
     return check_app(app, root)
 
 
-__all__ = ["Fail", "check", "load"]
+__all__ = ["Fail", "check", "load", "undecided"]

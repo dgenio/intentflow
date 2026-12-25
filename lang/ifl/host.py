@@ -15,13 +15,17 @@ class ProgramError(Exception):
         self.problems = problems
 
 
-def compile_program(program: Program) -> tuple[App, Compiler]:
+def compile_program(program: Program, wrap: dict[str, Any] | None = None) -> tuple[App, Compiler]:
+    """`wrap` puts something around routines, also where the program itself calls them."""
     compiled = Compiler(program)
     if compiled.problems:
         raise ProgramError(compiled.problems)
     names: dict[str, Any] = {}
     # dont_inherit: this file's __future__ import would turn annotations into text.
     exec(compile(compiled.source, "<ifl>", "exec", dont_inherit=True), names)  # noqa: S102 - our own output
+    for name, around in (wrap or {}).items():
+        kind = "FUNCTIONS" if name in names["FUNCTIONS"] else "OPERATIONS"
+        names[kind][name] = names[f"f_{name}"] = around(names[f"f_{name}"])
 
     def entry(fn: Any) -> Any:
         return lambda world, /, **args: fn(world, **{pyname(k): v for k, v in args.items()})

@@ -64,6 +64,8 @@ fn top(source: text, n: int) -> [text] {
 
 **Not decided yet:** write `?name` where an expression or a statement is missing. The program still runs; a call that needs the decision stops there and shows the values known at that point and what is left to do. `./ifl try name 'e1' 'e2'` tests candidates and shows an input that tells the good ones apart. `fill name EXPRESSION` decides it. If the requirements do not settle a question, leave it open and say so instead of guessing.
 
+When a change passes, `./ifl edit` may list choices that it makes and that no rule makes, each with a small case. Compare them with the task.
+
 # Tools
 
 `./ifl overview` lists all declarations. `./ifl show NAME...` prints them with statement ids. `./ifl deps NAME` (also `Table.field`, or an effect) says what reads, writes, calls or constrains it. `./ifl check` type-checks, runs `tests.json` and explores. `./ifl run 'JSON steps'` runs a scenario and prints the final state. `./ifl call NAME 'JSON arguments'` calls one routine. `tests.json` (scenarios) and `explore.json` (sample values) are plain files: edit them directly, also when a task makes an old test wrong.

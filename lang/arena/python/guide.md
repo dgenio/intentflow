@@ -17,3 +17,5 @@ def ship(db, order: "ref Order"):
 `db.get("Order", id)`, `db.all("Order")`, `db.all("Order", lambda o: ...)`, `db.find("Order", lambda o: ...)` (a row or `None`), `db.insert("Order", customer=c)`, and `db.applied("send", lambda c: ...)`, which lists the calls of an effect that really took place, with their arguments as attributes. Rows are compared with `==`, and a reference field is a row.
 
 Invariants are named functions of `db` that must be true.
+
+**Not decided yet:** write `undecided("too many")` where a value is missing (`from host import Fail, undecided`). The program still runs; a call that needs the value stops there, and tests and exploration report it as undecided, not as a failure. If the requirements do not settle a question, leave it open and say so instead of guessing.
