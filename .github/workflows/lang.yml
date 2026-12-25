@@ -31,6 +31,8 @@ jobs:
           - { name: Language, run: "python -m pytest -q tests" }
           - { name: Rivals, run: "python -m pytest -q arena" }
           - { name: Published verdicts, run: "python experiments/runs.py rejudge handoff && python experiments/runs.py rejudge idioms && python experiments/runs.py rejudge unsettled" }
+          - { name: Tournament verdicts, run: "python experiments/runs.py rejudge tournament" }
+          - { name: Machines, run: "python -m pytest -q machine" }
     defaults:
       run:
         working-directory: lang
