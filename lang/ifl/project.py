@@ -264,7 +264,7 @@ class Project:
     ) -> Result:
         """Apply edits atomically and check whatever they could have broken."""
         if self.is_text:
-            return False, "this project is text: change program.ifl and run check"
+            return False, "this project is text: change program.ifl and run check. For edits, `convert graph program.ifl > program.json` and remove program.ifl"
         old = self.load()
         if at and at != revision(old):
             return False, f"nothing was changed: the program is at revision {revision(old)}, not {at}"

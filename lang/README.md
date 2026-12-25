@@ -3,10 +3,15 @@
 This directory asks one question: **do coding agents change programs more correctly, or more cheaply, in a language made
 for them than in Python with equal tools and checks?**
 
-So far the answer is **no**. In a preregistered comparison of 98 runs, the language was no better than Python with the same
-rules and explorer, and with a smaller model it was worse. See
-[experiments/maintenance/RESULTS.md](experiments/maintenance/RESULTS.md). The language runs, but it is a research
-prototype. Do not build on it.
+So far the answer is **no**. Three experiments with coding agents, 176 runs, each laid down before it was run:
+
+| Question | Answer |
+|---|---|
+| [Do agents change programs more correctly in it?](experiments/maintenance/RESULTS.md) (98 runs) | No. No better than Python with the same rules and explorer; with a smaller model worse |
+| [Can agents leave each other a useful new operation?](experiments/idioms/RESULTS.md) (54 runs) | Yes, also unasked, but in Python too. It makes the language as cheap as Python, not cheaper |
+| [Can a new agent finish what another began?](experiments/handoff/RESULTS.md) (24 runs) | Always, in both. An open decision was kept by 6 of 6 where the language has a hole, and by 2 of 6 in Python |
+
+The language runs, but it is a research prototype. Do not build on it.
 
 It is separate from IntentFlow v0 and shares no code with it ([ADR 0003](../docs/adr/0003-ai-native-language-track.md)).
 

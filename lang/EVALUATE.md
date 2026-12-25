@@ -27,13 +27,17 @@ settle: 7 of 12 plausible rules pass both, and differ on up to 2,224 of 3,840 in
 **3. Try to break a rule yourself (2 minutes)**
 
 ```
-cp -r examples/payments /tmp/ledger
+mkdir /tmp/ledger
+cp examples/payments/explore.json /tmp/ledger/
+python3 -m ifl convert graph examples/payments/program.ifl > /tmp/ledger/program.json
 python3 -m ifl -C /tmp/ledger show capture reconcile
 python3 -m ifl -C /tmp/ledger edit <<'EOF'
 delete capture/s1
 EOF
 python3 -m ifl -C /tmp/ledger status
 ```
+
+The edit is refused, with the shortest sequence of calls that charges somebody twice. Then try one that you think it will miss.
 
 **4. Look at the evidence against it (1 minute)**
 

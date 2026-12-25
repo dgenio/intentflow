@@ -4,6 +4,7 @@ The transcripts are not published: they hold the instructions of the tool that r
 import json, os, re, subprocess, sys
 from pathlib import Path
 from usage import usage
+TIERS = json.loads(os.environ["TIERS"])  # part of a model name -> "smaller" or "larger"
 RUNS = Path(os.environ["IFL_RUNS"]); ROOT = Path(os.environ["TRANSCRIPTS"])
 def transcripts():
     out = {}
@@ -20,7 +21,7 @@ def rows(names):
     assert len(out) == len(names), (len(out), names)
     for name, line in zip(names, out):
         r = json.loads(line); u = usage(T[name]); model = re.search(r'"modelId": ?"([^"]+)', T[name].read_text())[1]
-        r["tier"] = {"haiku": "smaller", "sonnet": "larger"}.get(model.split("-")[1], model)
+        r["tier"] = TIERS[model.split("-")[1]]
         outside = [c for n, c in u["calls"] if n != "SubagentHandback" and re.search(r"intentflow-lang|arena_private|/frozen/|/rt/|(research|runs_stray)/", c)]
         r.update({k: u[k] for k in ("turns", "tools", "output", "grown", "sec", "finished")}, outside=len(outside))
         yield r
