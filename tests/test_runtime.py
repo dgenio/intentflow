@@ -92,6 +92,7 @@ def test_failed_verification_on_low_confidence() -> None:
             },
             "confidence": 0.2,
             "citations": ["E1"],
+            "security_risk": False,
         }
     )
     result = _run(TRIAGE, backend=backend)
@@ -170,6 +171,7 @@ def test_schema_violation_fails_verification() -> None:
             },
             "confidence": 0.9,
             "citations": ["E1"],
+            "security_risk": False,
         }
     )
     result = _run(TRIAGE, backend=backend)
@@ -334,18 +336,25 @@ def test_runtime_is_deterministic() -> None:
 
 
 def test_trace_id_matches_plan_digest_and_chain_root(triage_result: dict) -> None:
-    # trace_id is now derived from the plan digest + the trace chain root
-    # (issue #47), not a re-serialization of the whole {plan, trace} document.
+    # Derived from the plan digest + the chain root (issue #47). Recomputed by
+    # hand so the published derivation cannot change unnoticed.
     import hashlib
     import json
 
-    plan = _plan(TRIAGE)
-    root = triage_result["trace_chain"]["root"]
-    plan_digest = hashlib.sha256(
+    def strip(value: object) -> object:
+        if isinstance(value, dict):
+            return {k: strip(v) for k, v in value.items() if k != "line"}
+        return [strip(v) for v in value] if isinstance(value, list) else value
+
+    plan = strip(_plan(TRIAGE))
+    del plan["metadata"]["source"]
+    digest = hashlib.sha256(
         json.dumps(plan, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
-    expected = hashlib.sha256(f"{plan_digest}{root}".encode("utf-8")).hexdigest()[:16]
+    root = triage_result["trace_chain"]["root"]
+    expected = hashlib.sha256(f"{digest}{root}".encode("utf-8")).hexdigest()[:16]
     assert triage_result["trace_id"] == expected
+
 
 
 def test_trace_id_changes_when_the_trace_changes() -> None:

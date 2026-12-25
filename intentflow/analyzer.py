@@ -270,6 +270,19 @@ def _analyze_verification(
                         rule.line,
                     )
                 )
+        elif rule.description.split(None, 1)[0].lower() == "check":
+            diagnostics.append(
+                Diagnostic(
+                    "IFLOW020",
+                    "error",
+                    f"unsupported check {rule.description!r}; expected 'check "
+                    "<metric> <op> <non-negative number>'",
+                    rule.line,
+                    suggestion="a check compares one metric with a constant; a "
+                    "rule relating two fields must be enforced in the host "
+                    "program or stated without 'check' as a judged rule",
+                )
+            )
         elif check["mode"] == "judged":
             diagnostics.append(
                 Diagnostic(
@@ -360,8 +373,9 @@ def _analyze_uncertainty(
                     "IFLOW008",
                     "warning",
                     f"uncertainty condition {condition.text!r} references an "
-                    "unknown signal; the runtime can only record it, never "
-                    "evaluate it",
+                    "unknown signal the runtime cannot evaluate; with ask_human "
+                    "or block_action it triggers on every run, otherwise it is "
+                    "only recorded",
                     rule.line,
                     suggestion="known signals: " + ", ".join(KNOWN_SIGNALS),
                 )

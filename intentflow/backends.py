@@ -124,6 +124,11 @@ def _extract_json_object(text: str) -> str | None:
     return None
 
 
+def _reject_constant(name: str) -> None:
+    """``NaN``/``Infinity`` are accepted by Python's parser but are not JSON."""
+    raise ValueError(f"{name} is not valid JSON")
+
+
 def try_parse_json(text: str) -> dict[str, Any] | None:
     """Best-effort parse of a model reply into a JSON object.
 
@@ -137,7 +142,7 @@ def try_parse_json(text: str) -> dict[str, Any] | None:
         candidates.append(embedded)
     for candidate in candidates:
         try:
-            payload = json.loads(candidate)
+            payload = json.loads(candidate, parse_constant=_reject_constant)
         except (json.JSONDecodeError, ValueError):
             continue
         if isinstance(payload, dict):
@@ -153,6 +158,37 @@ RESPONSE_SCHEMA_INSTRUCTION = (
     '"citations": [str], "notes": str}\n'
     "Cite only evidence ids that appear above."
 )
+
+
+#: Signals only the model can report, and how it is asked to report each one.
+#: ``missing_evidence`` is absent on purpose: the runtime observes it directly.
+_REPORTED_SIGNALS = {
+    "security_risk": '"security_risk": bool (true if acting on this result could '
+    "cause a security problem)",
+    "competing_hypotheses": '"alternatives": [str] (other explanations the '
+    "evidence also supports; [] if none)",
+}
+
+
+def _reported_signals(plan: dict[str, Any]) -> list[str]:
+    """The model-reported signals this plan's uncertainty rules depend on."""
+    used = {
+        rule["condition"].get("signal")
+        for rule in plan.get("uncertainty_policy", {}).get("rules", [])
+    }
+    return [name for name in _REPORTED_SIGNALS if name in used]
+
+
+def _signal_instruction(plan: dict[str, Any]) -> str:
+    """Ask for the signals the program gates on. A rule over a signal the model
+    was never asked for cannot be evaluated, so the runtime would have to treat
+    it as triggered on every run."""
+    signals = _reported_signals(plan)
+    if not signals:
+        return ""
+    return "Also include these top-level keys: " + ", ".join(
+        _REPORTED_SIGNALS[name] for name in signals
+    )
 
 
 def assemble_messages(
@@ -182,6 +218,7 @@ def assemble_messages(
         blocks.get("uncertainty", ""),
         blocks.get("output", ""),
         RESPONSE_SCHEMA_INSTRUCTION,
+        _signal_instruction(plan),
     ]
     user = "\n\n".join(part for part in user_parts if part)
     return system, user
@@ -320,6 +357,11 @@ class SimulatedCognition:
                 "do not reflect real reasoning"
             ),
         }
+        signals = _reported_signals(plan)
+        if "security_risk" in signals:
+            payload["security_risk"] = False
+        if "competing_hypotheses" in signals:
+            payload["alternatives"] = []
         raw = json.dumps(payload, indent=2)
         return BackendResponse(
             raw_text=raw,

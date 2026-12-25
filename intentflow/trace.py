@@ -62,7 +62,12 @@ class TraceSigner(Protocol):
 #: when the witness shape changes in a way an auditor must react to; the
 #: auditor's ``SUPPORTED_TRACE_FORMATS`` declares which values it can verify.
 #: See ``docs/formats.md``.
-TRACE_FORMAT_VERSION = "0.1"
+#:
+#: ``0.2`` binds the witness together: ``run_started`` commits to the plan
+#: (``plan_digest``) and the terminal event commits to the reported result
+#: (``result_digest``). A ``0.1`` trace carries neither, so nothing in it lets
+#: an auditor tell whether outputs, evidence, or status were edited afterwards.
+TRACE_FORMAT_VERSION = "0.2"
 
 #: The phase order every conformant run must follow (embedded in each plan as
 #: ``execution_phases`` and checked by the auditor as T2). The compiler
@@ -216,6 +221,65 @@ def link_hash(prev_hash: str, event: dict[str, Any]) -> str:
         _event_core(event), sort_keys=True, default=str
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _digest(value: Any) -> str:
+    """SHA-256 over sorted-key JSON. No ``default=`` fallback: a value JSON
+    cannot represent must fail loudly rather than hash a Python ``repr``."""
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+
+def _without_source_positions(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _without_source_positions(v) for k, v in value.items() if k != "line"}
+    if isinstance(value, list):
+        return [_without_source_positions(v) for v in value]
+    return value
+
+
+def plan_digest(plan: dict[str, Any]) -> str:
+    """Identity of a compiled goal plan: what it *means*, not where it lives.
+
+    The source path and line numbers are left out, so the same program audited
+    from another directory, or after a comment was added, still matches. Any
+    change to a rule, threshold, action, output, or prompt block does not.
+    """
+    semantic = _without_source_positions(plan)
+    semantic["metadata"] = {
+        k: v for k, v in semantic.get("metadata", {}).items() if k != "source"
+    }
+    return _digest(semantic)
+
+
+#: Result keys the digest cannot cover: the chain that *carries* the digest,
+#: and the failure description, which ``run_failed`` records directly.
+_UNBOUND_RESULT_KEYS = frozenset(
+    {"trace", "trace_chain", "trace_id", "failure", "failure_receipt"}
+)
+
+
+def result_digest(result: dict[str, Any]) -> str:
+    """Digest of everything a run result claims, recorded in the terminal event.
+
+    Hash links and signatures cover trace *events* only. Without this digest the
+    fields a consumer actually reads (outputs, status, evidence, citations,
+    confidence) sit beside the signed chain unprotected.
+    """
+    bound = {k: v for k, v in result.items() if k not in _UNBOUND_RESULT_KEYS}
+    if isinstance(bound.get("summary"), dict):
+        bound["summary"] = {
+            k: v for k, v in bound["summary"].items() if k != "trace_id"
+        }
+    return _digest(bound)
+
+
+def derive_trace_id(plan: dict[str, Any], chain_root: str) -> str:
+    """Deterministic run id over the plan identity and the sealed chain root."""
+    return hashlib.sha256(
+        f"{plan_digest(plan)}{chain_root}".encode("utf-8")
+    ).hexdigest()[:16]
 
 
 class Trace:

@@ -41,6 +41,7 @@ from intentflow.judges import make_judge
 from intentflow.parser import ParseError, parse_file
 from intentflow.runtime import GoalRuntime, RunFailed, execute_program, run_pipeline
 from intentflow.tools import PreGrantedApprover, TTYApprover, WebhookApprover
+from intentflow.trace import Event, plan_digest
 
 
 def _load(path: str):
@@ -226,6 +227,10 @@ def _print_run_summary(result: dict) -> None:
     print(f"  actions requested:  {summary.get('actions_requested') or '(none)'}")
     blocked = [b.get("action") for b in summary.get("actions_blocked", [])]
     print(f"  actions blocked:    {blocked or '(none)'}")
+    for event in result.get("trace", []):
+        if event["event"] == Event.TOOL_FAILED:
+            detail = event["detail"]
+            print(f"  evidence missing:   {detail['source']} ({detail['error']})")
     print(f"  trace id:           {summary.get('trace_id')}")
     if result.get("failure"):
         failure = result["failure"]
@@ -344,6 +349,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 1
     approver = _build_approver(args)
     printer = print if args.verbose else None
+    if backend_name not in ("simulate", "mock") and not args.workspace:
+        print(
+            "warning: no --workspace given, so every evidence item is placeholder "
+            "text, not real data",
+            file=sys.stderr,
+        )
 
     # An opt-in JSONL sink streams each event to disk as it is recorded, so a
     # hard crash still leaves a chain-verifiable prefix. Opened here and closed
@@ -691,8 +702,18 @@ def _is_trace_stream(text: str) -> bool:
     )
 
 
-def _audit_stream(path: str) -> int:
-    """Chain-verify a streamed JSONL trace and report complete vs prefix."""
+def _audit_stream(path: str, program_digests: set[str], require_signed: bool) -> int:
+    """Chain-verify a streamed JSONL trace and report complete vs prefix.
+
+    A stream has no seal and no result, so this is a weaker check than auditing
+    a witness: it covers chain integrity and which program ran, nothing else."""
+    if require_signed:
+        print(
+            "error: a trace stream carries no signature, so it cannot satisfy "
+            "--require-signed; audit the witness from --trace-out or --trace-dir",
+            file=sys.stderr,
+        )
+        return 1
     text = Path(path).read_text(encoding="utf-8")
     try:
         report = verify_trace_stream(text)
@@ -703,8 +724,19 @@ def _audit_stream(path: str) -> int:
     if not report["chain_ok"]:
         print("STREAM: BROKEN — the trace chain does not verify", file=sys.stderr)
         return 1
+    started = [
+        event["detail"].get("plan_digest")
+        for event in map(json.loads, filter(str.strip, text.splitlines()))
+        if event.get("event") == Event.RUN_STARTED
+    ]
+    if any(digest not in program_digests for digest in started):
+        print("STREAM: WRONG PROGRAM — this trace ran a different plan", file=sys.stderr)
+        return 1
     if report["complete"]:
-        print(f"STREAM: COMPLETE — {report['events']} event(s), chain verified")
+        print(
+            f"STREAM: COMPLETE — {report['events']} event(s), chain verified "
+            "(integrity only; audit the witness file for conformance)"
+        )
     else:
         print(
             f"STREAM: VALID PREFIX — {report['events']} event(s) verified, "
@@ -719,11 +751,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
     except FileNotFoundError:
         print(f"error: result file not found: {args.result}", file=sys.stderr)
         return 2
-    # A streamed JSONL trace is chain-verified on its own (plan-independent).
-    if _is_trace_stream(text):
-        return _audit_stream(args.result)
     program = _load(args.file)
     document = _compile_or_fail(program)
+    if _is_trace_stream(text):
+        digests = {plan_digest(plan) for plan in document["goals"]}
+        return _audit_stream(args.result, digests, args.require_signed)
     try:
         envelope = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -744,9 +776,29 @@ def cmd_audit(args: argparse.Namespace) -> int:
     # HMAC seals, IFLOW_TRACE_PUBLIC_KEY (PEM) for Ed25519 seals.
     sign_key, keys = _verify_keys()
     verifiers = _verify_public_keys()
-    report = audit_document(
-        document, result, sign_key, keys, verifiers, args.require_signed
-    )
+    try:
+        report = audit_document(
+            document, result, sign_key, keys, verifiers, args.require_signed
+        )
+    except (AttributeError, KeyError, TypeError) as exc:
+        print(
+            f"error: malformed witness ({type(exc).__name__}: {exc})", file=sys.stderr
+        )
+        return 2
+    # The envelope is outside the sealed trace. Its status is what a dashboard
+    # is most likely to read, so it may not disagree with the audited result.
+    for key in ("status", "trace_id"):
+        if key == "trace_id" and "pipeline" in result:
+            continue
+        if envelope.get(key) != result.get(key):
+            report["conformant"] = False
+            report.setdefault("violations", []).append(
+                {
+                    "code": "R1",
+                    "message": f"envelope {key} {envelope.get(key)!r} differs from "
+                    f"the result's {result.get(key)!r}",
+                }
+            )
     print(json.dumps(report, indent=2))
     if report["conformant"]:
         print("AUDIT: CONFORMANT — the trace stayed inside the program's envelope")
@@ -869,7 +921,7 @@ def build_parser() -> argparse.ArgumentParser:
     g_trace.add_argument(
         "--trace-stream",
         help="append each trace event to this JSONL file as it is recorded "
-        "(crash-safe prefix; verify with 'intentflow audit --stream')",
+        "(crash-safe prefix; chain-check it with 'intentflow audit FILE STREAM')",
     )
     p_run.add_argument(
         "--json", action="store_true", help="print the full result as JSON"

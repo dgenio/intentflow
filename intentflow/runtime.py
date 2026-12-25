@@ -42,7 +42,7 @@ that every process/host/storage failure can always leave a durable witness.
 from __future__ import annotations
 
 import hashlib
-import json
+import math
 import operator
 from typing import Any, Callable
 
@@ -55,7 +55,14 @@ from intentflow.backends import (
 )
 from intentflow.judges import Judge
 from intentflow.tools import ActionDenied, ActionGate, Approver, ToolError, ToolRegistry
-from intentflow.trace import TRACE_FORMAT_VERSION, Event, Trace
+from intentflow.trace import (
+    TRACE_FORMAT_VERSION,
+    Event,
+    Trace,
+    derive_trace_id,
+    plan_digest,
+    result_digest,
+)
 
 
 class RunFailed(RuntimeError):
@@ -86,6 +93,20 @@ _OPS: dict[str, Callable[[float, float], bool]] = {
 }
 
 
+#: Why a source is missing when tools are registered but none serves it. The
+#: built-in workspace tools serve a fixed list of source names, which is not
+#: obvious from the program or the workspace directory.
+_UNSERVED_SOURCE = (
+    "no registered tool serves this source; built-in workspace tools cover a "
+    "fixed set of names, others need register_tool() from Python"
+)
+
+#: Uncertainty actions that exist to stop a result from being used unreviewed.
+#: If the condition guarding one cannot be evaluated, the runtime must not
+#: assume it is false.
+_SAFETY_ACTIONS = ("ask_human", "block_action")
+
+
 def _with_digest(item: dict[str, Any]) -> dict[str, Any]:
     """Attach a ``content_digest`` over the evidence summary the model sees.
 
@@ -111,6 +132,16 @@ def calibrate(raw: float, policy: dict[str, Any]) -> float:
     return raw
 
 
+def _is_number(value: Any) -> bool:
+    """A finite real number. NaN and infinities are excluded because every
+    comparison against NaN is false, so a guard over one would never fire."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
 def _type_conforms(value: Any, field: dict[str, Any]) -> bool:
     """Does ``value`` conform to one output-schema field?"""
     if value is None:
@@ -119,7 +150,7 @@ def _type_conforms(value: Any, field: dict[str, Any]) -> bool:
     if base in ("string", "markdown"):
         return isinstance(value, str)
     if base == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return _is_number(value)
     if base == "boolean":
         return isinstance(value, bool)
     if base == "object":
@@ -128,9 +159,7 @@ def _type_conforms(value: Any, field: dict[str, Any]) -> bool:
         if not isinstance(value, list):
             return False
         if field.get("item_type") == "number":
-            return all(
-                isinstance(v, (int, float)) and not isinstance(v, bool) for v in value
-            )
+            return all(_is_number(v) for v in value)
         return all(isinstance(v, str) for v in value)
     return True
 
@@ -211,6 +240,13 @@ class GoalRuntime:
     def _phase_done(self, name: str, status: str = "completed", detail: str = "") -> None:
         self.phases.append({"name": name, "status": status, "detail": detail})
 
+    def _last_tool_error(self, source: str) -> str:
+        for event in reversed(self.trace.events):
+            if event["event"] == Event.TOOL_FAILED:
+                if event["detail"].get("source") == source:
+                    return event["detail"].get("error", "tool failed")
+        return "tool failed"
+
     # -- entry point --------------------------------------------------------
 
     def run(self) -> dict[str, Any]:
@@ -222,7 +258,11 @@ class GoalRuntime:
         self.trace.record(
             self.pre_phases[-1]["name"],
             Event.RUN_STARTED,
-            {"goal": self.plan["goal"], "backend": self.backend.name},
+            {
+                "goal": self.plan["goal"],
+                "backend": self.backend.name,
+                "plan_digest": plan_digest(self.plan),
+            },
         )
         self._say(
             f"IntentFlow run: goal '{self.plan['goal']}' (backend: {self.backend.name})"
@@ -274,77 +314,14 @@ class GoalRuntime:
         elif self.phases[-1].get("status") == "completed":
             self.phases.append({"name": phase, "status": "failed", "detail": str(exc)})
 
-        try:
-            self.trace.record(phase, "run_failed", failure)
-            failure["terminal_event_recorded"] = True
-        except Exception as trace_exc:
-            failure["terminal_event_recorded"] = False
-            failure["trace_recording_error"] = f"{type(trace_exc).__name__}: {trace_exc}"
-
-        trace_events = self.trace.to_list()
-        try:
-            chain = self.trace.seal()
-        except Exception as seal_exc:
-            chain = None
-            failure["seal_error"] = f"{type(seal_exc).__name__}: {seal_exc}"
-
-        trace_id = None
-        if chain is not None:
-            plan_digest = hashlib.sha256(
-                json.dumps(self.plan, sort_keys=True, default=str).encode("utf-8")
-            ).hexdigest()
-            trace_id = hashlib.sha256(
-                f"{plan_digest}{chain['root']}".encode("utf-8")
-            ).hexdigest()[:16]
-
-        completed_phases = {item.get("name") for item in self.phases}
-        remaining_checks = [
-            name
-            for name in self.plan.get("execution_phases", [])
-            if name not in completed_phases
-        ]
-        declared_outputs = {
-            field["name"] for field in self.plan.get("output_schema", {}).get("fields", [])
-        }
-        missing_outputs = sorted(declared_outputs - set(self.outputs))
-        receipt = {
-            "requested_goal": self.plan["goal"],
-            "evidence_captured": [item.get("id") for item in self.evidence],
-            "side_effect_boundary": "see trace action/tool events captured before failure",
-            "checks_not_completed": remaining_checks,
-            "missing_or_unverified_outputs": missing_outputs,
-            "verdict": "failed-but-auditable" if chain is not None else "incomplete/no-sealed-receipt",
-        }
-        summary = {
-            "trace_id": trace_id,
-            "status": "failed",
-            "confidence": self.confidence,
-            "verification_status": "not_completed",
-            "uncertainty_status": "unknown",
-            "actions_requested": [
-                e.get("detail", {}).get("action")
-                for e in trace_events
-                if e.get("event") == Event.TOOL_INVOKED
-            ],
-            "actions_blocked": [
-                {
-                    "action": e.get("detail", {}).get("action"),
-                    "reason": e.get("detail", {}).get("reason"),
-                }
-                for e in trace_events
-                if e.get("event") in (Event.ACTION_BLOCKED, Event.APPROVAL_DENIED)
-            ],
-            "escalation_count": len(self.escalations),
-        }
-        return {
+        events_before = self.trace.to_list()
+        result: dict[str, Any] = {
             "format_version": TRACE_FORMAT_VERSION,
             "goal": self.plan["goal"],
             "backend": self.backend.name,
             "model": self.response.model if self.response else None,
             "status": "failed",
             "complete": False,
-            "failure": failure,
-            "failure_receipt": receipt,
             "phases": self.phases,
             "diagnostics": self.diagnostics,
             "messages": self.messages,
@@ -366,9 +343,70 @@ class GoalRuntime:
             },
             "action_decisions": getattr(self, "action_decisions", {}),
             "escalations": self.escalations,
-            "summary": summary,
+            "summary": {
+                "trace_id": None,
+                "status": "failed",
+                "confidence": self.confidence,
+                "verification_status": "not_completed",
+                "uncertainty_status": "unknown",
+                "actions_requested": [
+                    e.get("detail", {}).get("action")
+                    for e in events_before
+                    if e.get("event") == Event.TOOL_INVOKED
+                ],
+                "actions_blocked": [
+                    {
+                        "action": e.get("detail", {}).get("action"),
+                        "reason": e.get("detail", {}).get("reason"),
+                    }
+                    for e in events_before
+                    if e.get("event") in (Event.ACTION_BLOCKED, Event.APPROVAL_DENIED)
+                ],
+                "escalation_count": len(self.escalations),
+            },
+        }
+
+        try:
+            self.trace.record(
+                phase, Event.RUN_FAILED, {**failure, "result_digest": result_digest(result)}
+            )
+            failure["terminal_event_recorded"] = True
+        except Exception as trace_exc:
+            failure["terminal_event_recorded"] = False
+            failure["trace_recording_error"] = f"{type(trace_exc).__name__}: {trace_exc}"
+
+        try:
+            chain = self.trace.seal()
+        except Exception as seal_exc:
+            chain = None
+            failure["seal_error"] = f"{type(seal_exc).__name__}: {seal_exc}"
+
+        trace_id = derive_trace_id(self.plan, chain["root"]) if chain is not None else None
+        result["summary"]["trace_id"] = trace_id
+
+        completed_phases = {item.get("name") for item in self.phases}
+        remaining_checks = [
+            name
+            for name in self.plan.get("execution_phases", [])
+            if name not in completed_phases
+        ]
+        declared_outputs = {
+            field["name"] for field in self.plan.get("output_schema", {}).get("fields", [])
+        }
+        receipt = {
+            "requested_goal": self.plan["goal"],
+            "evidence_captured": [item.get("id") for item in self.evidence],
+            "side_effect_boundary": "see trace action/tool events captured before failure",
+            "checks_not_completed": remaining_checks,
+            "missing_or_unverified_outputs": sorted(declared_outputs - set(self.outputs)),
+            "verdict": "failed-but-auditable" if chain is not None else "incomplete/no-sealed-receipt",
+        }
+        return {
+            **result,
+            "failure": failure,
+            "failure_receipt": receipt,
             "trace_id": trace_id,
-            "trace": trace_events,
+            "trace": self.trace.to_list(),
             "trace_chain": chain,
         }
 
@@ -400,7 +438,10 @@ class GoalRuntime:
                 self._say(f"  BLOCKED: required source {source!r} (policy denied the tool)")
             elif item["origin"] == "missing":
                 missing.append(source)
-                self._say(f"  MISSING: required source {source!r} (tool failed)")
+                self._say(
+                    f"  MISSING: required source {source!r} "
+                    f"({self._last_tool_error(source)})"
+                )
             else:
                 self.evidence.append(item)
                 self._say(
@@ -418,7 +459,10 @@ class GoalRuntime:
             self._say(f"  collected {item['id']} from {source} (optional)")
             self.trace.record("collect_evidence", Event.EVIDENCE_COLLECTED, item)
         for source in dict.fromkeys(policy["distrusted"]):
-            self._say(f"  distrusted source noted: {source} (will not be sole support)")
+            self._say(
+                f"  distrusted source noted: {source} "
+                "(cannot be sole support under 'require cites_evidence')"
+            )
             self.trace.record("collect_evidence", Event.SOURCE_DISTRUSTED, {"source": source})
         self.signals["missing_evidence"] = bool(missing)
         if missing:
@@ -464,9 +508,12 @@ class GoalRuntime:
                         {"source": source, "error": str(exc)},
                     )
                     return {**base, "summary": None, "origin": "missing"}
-            if stance == "require":
-                # A workspace is in play but nothing serves this source.
-                return {**base, "summary": None, "origin": "missing"}
+            # Tools are in play but none of them serves this source.
+            self.trace.record(
+                "collect_evidence",
+                Event.TOOL_FAILED,
+                {"source": source, "error": _UNSERVED_SOURCE},
+            )
             return {**base, "summary": None, "origin": "missing"}
         return _with_digest(
             {
@@ -554,9 +601,12 @@ class GoalRuntime:
             self._say(f"  dropped citations to uncollected evidence: {dropped}")
 
         # Confidence: clamp, then calibrate before any rule fires.
+        reported = payload.get("confidence")
         try:
-            raw_conf = float(payload.get("confidence"))
+            raw_conf = None if isinstance(reported, bool) else float(reported)
         except (TypeError, ValueError):
+            raw_conf = None
+        if raw_conf is not None and not math.isfinite(raw_conf):
             raw_conf = None
         if raw_conf is not None:
             self.raw_confidence = min(1.0, max(0.0, raw_conf))
@@ -702,6 +752,14 @@ class GoalRuntime:
                 return "fail", "no evidence was collected to cite", None
             if not self.citations:
                 return "fail", "result cites no collected evidence", None
+            trusted = {e["id"] for e in self.evidence if e.get("trusted", True)}
+            if not trusted.intersection(self.citations):
+                return (
+                    "fail",
+                    "result is supported only by distrusted evidence: "
+                    + ", ".join(self.citations),
+                    None,
+                )
             return "pass", f"result cites collected evidence: {', '.join(self.citations)}", None
         if kind == "requires_phrase":
             phrase = check["arg"]
@@ -735,9 +793,7 @@ class GoalRuntime:
         if metric == "confidence":
             return self.confidence
         value = self.outputs.get(metric)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return float(value)
-        return None
+        return float(value) if _is_number(value) else None
 
     def _judge_context(self) -> dict[str, Any]:
         return {
@@ -787,8 +843,7 @@ class GoalRuntime:
         condition = rule["condition"]
         observed = self._metric_value(condition["metric"])
         if observed is None:
-            self._say(f"  rule '{condition['text']}': metric not evaluable, recorded")
-            self._decision(rule, evaluable=False, triggered=False)
+            self._apply_unevaluable_rule(rule, "metric not evaluable")
             return
         triggered = _OPS[condition["op"]](observed, condition["threshold"])
         self._say(
@@ -800,17 +855,31 @@ class GoalRuntime:
         if triggered:
             self._execute_uncertainty_action(rule["action"]["name"], condition["text"])
 
+    def _apply_unevaluable_rule(self, rule: dict[str, Any], why: str) -> None:
+        """Fail closed: a safeguard that cannot be checked counts as triggered.
+
+        Otherwise a model could disarm ``if confidence < 0.7 ask_human`` simply
+        by leaving ``confidence`` out of its reply.
+        """
+        text, action = rule["condition"]["text"], rule["action"]["name"]
+        fail_closed = action in _SAFETY_ACTIONS
+        self._say(
+            f"  rule 'if {text} -> {action}': {why}, "
+            + ("TRIGGERED (fail closed)" if fail_closed else "recorded")
+        )
+        self._decision(rule, evaluable=False, triggered=fail_closed)
+        if fail_closed:
+            self._execute_uncertainty_action(action, f"{text} ({why})")
+
     def _signal_value(self, signal: str) -> bool | None:
         """Evaluate a known symbolic signal, or None when not evaluable."""
         if signal == "missing_evidence":
             return self.signals.get("missing_evidence", False)
         if signal == "security_risk":
-            flagged = bool(
-                self.response
-                and self.response.parsed
-                and self.response.parsed.get("security_risk") is True
-            )
-            return flagged or self.plan["risk_profile"]["level"] == "high"
+            if self.plan["risk_profile"]["level"] == "high":
+                return True
+            reported = (self.response.parsed or {}).get("security_risk") if self.response else None
+            return reported if isinstance(reported, bool) else None
         if signal == "competing_hypotheses":
             if self.response and self.response.parsed is not None:
                 alternatives = self.response.parsed.get("alternatives")
@@ -823,11 +892,7 @@ class GoalRuntime:
         condition = rule["condition"]
         value = self._signal_value(condition.get("signal") or "")
         if value is None:
-            self._say(
-                f"  rule 'if {condition['text']} -> {rule['action']['name']}': "
-                "signal has no evaluator, recorded for audit"
-            )
-            self._decision(rule, evaluable=False, triggered=False)
+            self._apply_unevaluable_rule(rule, "signal not evaluable")
             return
         self._say(
             f"  rule 'if {condition['text']} -> {rule['action']['name']}': "
@@ -924,16 +989,10 @@ class GoalRuntime:
         self._phase_done("finalize", detail=status)
 
         self._phase("trace", "seal the trace")
-        self.trace.record(
-            "trace", Event.RUN_COMPLETED, {"status": status, "goal": self.plan["goal"]}
-        )
         self._phase_done("trace")
-
-        trace_events = self.trace.to_list()
-        chain = self.trace.seal()
-        summary = self._summarize(status, verification, trace_events, chain["root"])
-        self._say(f"\nrun status: {status}")
-        return {
+        # Everything the result claims is assembled *before* the terminal event,
+        # so that event can commit to it and the seal covers it.
+        result = {
             "format_version": TRACE_FORMAT_VERSION,
             "goal": self.plan["goal"],
             "backend": self.backend.name,
@@ -958,9 +1017,25 @@ class GoalRuntime:
             },
             "action_decisions": getattr(self, "action_decisions", {}),
             "escalations": self.escalations,
-            "summary": summary,
-            "trace_id": summary["trace_id"],
-            "trace": trace_events,
+            "summary": self._summarize(status, verification, self.trace.to_list()),
+        }
+        self.trace.record(
+            "trace",
+            Event.RUN_COMPLETED,
+            {
+                "status": status,
+                "goal": self.plan["goal"],
+                "result_digest": result_digest(result),
+            },
+        )
+        chain = self.trace.seal()
+        trace_id = derive_trace_id(self.plan, chain["root"])
+        result["summary"]["trace_id"] = trace_id
+        self._say(f"\nrun status: {status}")
+        return {
+            **result,
+            "trace_id": trace_id,
+            "trace": self.trace.to_list(),
             "trace_chain": chain,
         }
 
@@ -969,18 +1044,14 @@ class GoalRuntime:
         status: str,
         verification: dict[str, Any],
         trace_events: list[dict[str, Any]],
-        chain_root: str,
     ) -> dict[str, Any]:
-        """A flat, human-first summary of the run. ``trace_id`` is a
-        deterministic hash of the plan digest and the trace chain root, so
-        identical runs produce identical ids (the wall-clock timestamp lives
-        only in the saved trace artifact).
+        """A flat, human-first summary of the run.
 
-        The chain root already commits — incrementally, one link per event — to
-        every trace event, so deriving the id from it avoids re-serializing the
-        entire trace here (see issue #47 / ``docs/trace-scaling-investigation.md``).
-        The plan digest keeps the id sensitive to the compiled plan; it is
-        bounded by plan size, not trace length."""
+        ``trace_id`` is filled in once the chain is sealed. It hashes the plan
+        digest and the chain root, so identical runs produce identical ids (the
+        wall-clock timestamp lives only in the saved trace artifact). The root
+        already commits to every event, so the id never re-serializes the trace
+        (see issue #47 / ``docs/trace-scaling-investigation.md``)."""
         requested = [
             e["detail"]["action"] for e in trace_events if e["event"] == Event.TOOL_INVOKED
         ]
@@ -989,14 +1060,8 @@ class GoalRuntime:
             for e in trace_events
             if e["event"] in (Event.ACTION_BLOCKED, Event.APPROVAL_DENIED)
         ]
-        plan_digest = hashlib.sha256(
-            json.dumps(self.plan, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()
-        digest = hashlib.sha256(
-            f"{plan_digest}{chain_root}".encode("utf-8")
-        ).hexdigest()[:16]
         return {
-            "trace_id": digest,
+            "trace_id": None,
             "status": status,
             "confidence": self.confidence,
             "verification_status": verification.get(
