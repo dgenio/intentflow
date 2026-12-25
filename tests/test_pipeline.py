@@ -49,6 +49,17 @@ def test_pipeline_missing_output_field_is_a_compile_error() -> None:
         compile_program(parse_source(source))
 
 
+def test_optional_evidence_from_an_earlier_stage_is_checked_too() -> None:
+    def compiled(source: str, stages: str) -> dict:
+        goal_b = GOAL_B_TEMPLATE.format(req=f"logs\n    optional {source}")
+        return compile_program(parse_source(GOAL_A + goal_b + f"pipeline P {{\n{stages}}}\n"))
+
+    with pytest.raises(CompileError, match="does not declare output 'typo'"):
+        compiled("A.typo", "  stage A\n  stage B\n")
+    # Optional means it may be absent, so A does not have to run first.
+    compiled("A.root_cause", "  stage B\n")
+
+
 def test_pipeline_wrong_stage_order_is_a_compile_error() -> None:
     source = GOAL_A + GOAL_B_TEMPLATE.format(req="A.root_cause")
     source += "pipeline P {\n  stage B\n  stage A\n}\n"

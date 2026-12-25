@@ -135,11 +135,12 @@ def calibrate(raw: float, policy: dict[str, Any]) -> float:
 def _is_number(value: Any) -> bool:
     """A finite real number. NaN and infinities are excluded because every
     comparison against NaN is false, so a guard over one would never fire."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an int too large to compare as a float
+        return False
 
 
 def _type_conforms(value: Any, field: dict[str, Any]) -> bool:
@@ -488,6 +489,8 @@ class GoalRuntime:
         }
         if source in self.seed_evidence:
             seeded = self.seed_evidence[source]
+            if not (seeded["summary"] or "").strip():
+                return self._missing(base, "the earlier stage reported no value")
             return _with_digest(
                 {**base, "summary": seeded["summary"], "origin": seeded["origin"]}
             )
@@ -496,25 +499,17 @@ class GoalRuntime:
             if tool is not None:
                 try:
                     content = self.gate.invoke(tool.action, tool.handler, source)
+                    if not content.strip():
+                        return self._missing(base, f"{tool.action!r} returned no text")
                     return _with_digest(
                         {**base, "summary": content, "origin": f"tool:{tool.action}"}
                     )
                 except ActionDenied:
                     return {**base, "summary": None, "origin": "blocked"}
                 except ToolError as exc:
-                    self.trace.record(
-                        "collect_evidence",
-                        Event.TOOL_FAILED,
-                        {"source": source, "error": str(exc)},
-                    )
-                    return {**base, "summary": None, "origin": "missing"}
+                    return self._missing(base, str(exc))
             # Tools are in play but none of them serves this source.
-            self.trace.record(
-                "collect_evidence",
-                Event.TOOL_FAILED,
-                {"source": source, "error": _UNSERVED_SOURCE},
-            )
-            return {**base, "summary": None, "origin": "missing"}
+            return self._missing(base, _UNSERVED_SOURCE)
         return _with_digest(
             {
                 **base,
@@ -522,6 +517,14 @@ class GoalRuntime:
                 "origin": "simulated",
             }
         )
+
+    def _missing(self, base: dict[str, Any], error: str) -> dict[str, Any]:
+        self.trace.record(
+            "collect_evidence",
+            Event.TOOL_FAILED,
+            {"source": base["source"], "error": error},
+        )
+        return {**base, "summary": None, "origin": "missing"}
 
     def _build_messages(self) -> None:
         self._phase("build_messages", "assemble the staged prompt plan")
@@ -582,14 +585,21 @@ class GoalRuntime:
             self._say("  could not parse the backend reply as JSON")
             self._phase_done("parse_output", "failed", self._backend_error)
             return False
+        # Undeclared fields go first: if anything below raises, the partial result
+        # must already conform to the output contract.
         raw_output = payload.get("output")
-        self.outputs = dict(raw_output) if isinstance(raw_output, dict) else {}
+        raw_output = raw_output if isinstance(raw_output, dict) else {}
+        declared = {f["name"] for f in self.plan["output_schema"]["fields"]}
+        self.outputs = {k: v for k, v in raw_output.items() if k in declared}
+        extras = [k for k in raw_output if k not in declared]
+        if extras:
+            self.trace.record("parse_output", Event.EXTRA_FIELDS_DROPPED, {"fields": extras})
 
         # Citations: drop ids that point at evidence never collected. The
         # trace keeps the dropped ones; the result stays conformant.
         valid_ids = {item["id"] for item in self.evidence}
         raw_citations = payload.get("citations") or []
-        if isinstance(raw_citations, str):
+        if not isinstance(raw_citations, (list, tuple)):
             raw_citations = [raw_citations]
         cited = [str(c) for c in raw_citations]
         self.citations = [c for c in cited if c in valid_ids]
@@ -606,7 +616,7 @@ class GoalRuntime:
         reported = payload.get("confidence")
         try:
             raw_conf = None if isinstance(reported, bool) else float(reported)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raw_conf = None
         if raw_conf is not None and not 0.0 <= raw_conf <= 1.0:
             raw_conf = None
@@ -617,14 +627,8 @@ class GoalRuntime:
                 f"  confidence: raw={self.raw_confidence:.2f} "
                 f"calibrated={self.confidence:.2f}"
             )
-        declared = {f["name"] for f in self.plan["output_schema"]["fields"]}
         if "confidence" in declared and self.confidence is not None:
             self.outputs["confidence"] = self.confidence
-        extras = [k for k in self.outputs if k not in declared]
-        for key in extras:
-            del self.outputs[key]
-        if extras:
-            self.trace.record("parse_output", Event.EXTRA_FIELDS_DROPPED, {"fields": extras})
         self.trace.record(
             "parse_output",
             Event.OUTPUT_PARSED,
@@ -1236,13 +1240,15 @@ def run_pipeline(
     for stage_name in pipeline["stages"]:
         plan = plans[stage_name]
         seed: list[dict[str, Any]] = []
-        for source in plan["evidence_policy"]["required"]:
+        policy = plan["evidence_policy"]
+        for source in policy["required"] + policy["optional"]:
             origin_goal, _, field_name = source.partition(".")
             if origin_goal in outputs_by_goal and field_name in outputs_by_goal[origin_goal]:
+                value = outputs_by_goal[origin_goal][field_name]
                 seed.append(
                     {
                         "source": source,
-                        "summary": str(outputs_by_goal[origin_goal][field_name]),
+                        "summary": None if value is None else str(value),
                         "origin": f"pipeline:{origin_goal}",
                     }
                 )

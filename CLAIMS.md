@@ -53,7 +53,8 @@ When a declared verification rule fails, or is skipped or cannot be evaluated, t
 **Assumptions / exclusions**
 
 - `needs_human` outranks `failed_verification` and exits 0, so a run can escalate and also have failed a check. Read `verification.status`, not only the run status or exit code;
-- "evaluated" is not "correct". The predicate `requires_phrase` checks only that the word "rollback" appears in the output, so "no rollback is possible" passes it.
+- "evaluated" is not "correct". The predicate `requires_phrase` checks only that the word "rollback" appears in the output, so "no rollback is possible" passes it;
+- free text about citing evidence is recognized by its words. A prohibition in a wording the compiler does not know, such as "skip citations", is read as a requirement. `require cites_evidence` is exact.
 
 Issue #160 reported that skipped mandatory rules once counted as success. It is closed.
 
@@ -61,7 +62,9 @@ Issue #160 reported that skipped mandatory rules once counted as success. It is 
 
 **Statement**
 
-An `uncertainty:` rule whose action is `ask_human` or `block_action` triggers when its condition cannot be evaluated: the model omitted the metric or signal, reported a confidence outside `[0, 1]` or not a number, or the program names a signal the runtime does not know or a metric that is not a declared number. A condition or `check` that is not a comparison the language supports is a compile error.
+An `uncertainty:` rule whose action is `ask_human` or `block_action` triggers when its condition cannot be evaluated: the model omitted the metric or signal, reported a confidence outside `[0, 1]` or not a number, or the program names a signal the runtime does not know or a metric that is not a declared number. A condition that is neither one signal name nor a supported comparison, and a `check` that is not a supported comparison, are compile errors.
+
+`missing_evidence` holds when a required source was blocked, failed, returned no text, or is an earlier stage's output without a value.
 
 **Evidence**
 
@@ -150,7 +153,7 @@ With `require cites_evidence`, a result whose only citations are distrusted sour
 
 ### Judged verification
 
-Judged rules use a model judge when configured. A judge result is a separate trust tier and is not a machine proof. Without a judge the rule is recorded as skipped and the run cannot complete. The simulated judge, used by default with the simulated backend, always passes, so a simulated run says nothing about judged rules.
+Judged rules use a model judge when configured. Only a JSON `true` from the judge passes a rule. A judge result is a separate trust tier and is not a machine proof. Without a judge the rule is recorded as skipped and the run cannot complete. The simulated judge, used by default with the simulated backend, always passes, so a simulated run says nothing about judged rules.
 
 ### Confidence calibration
 

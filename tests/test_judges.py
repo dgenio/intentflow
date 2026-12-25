@@ -67,6 +67,12 @@ def test_llm_judge_fails_closed_on_unparseable_reply() -> None:
     assert "not valid JSON" in verdict.rationale
 
 
+@pytest.mark.parametrize("passed", ['"false"', '"true"', "1", "null", "[true]"])
+def test_llm_judge_passes_a_rule_only_on_a_json_true(passed: str) -> None:
+    judge = LLMJudge(lambda _system, _user: f'{{"passed": {passed}, "rationale": "r"}}')
+    assert judge.judge("be nice", {}).passed is False
+
+
 def test_llm_judge_retries_transient_chat_failures() -> None:
     calls = {"n": 0}
 

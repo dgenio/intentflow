@@ -27,7 +27,7 @@ exposes `validate()`, `compile()`, `inspect()`, `explain()`, `run()`, and
 ## Register governed tools
 
 Wire your own Python functions to the evidence sources a goal requires. The
-handler runs **only** through the ActionGate and must return text. With no tools
+handler runs **only** through the ActionGate and must return text that is not empty. With no tools
 registered and no workspace at all, every source gets placeholder text, which is
 meant for simulation only. Once you register a tool or pass a workspace, a
 required source that nothing serves counts as missing evidence:
