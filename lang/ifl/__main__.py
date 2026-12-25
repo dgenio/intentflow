@@ -10,17 +10,20 @@ from typing import Any
 
 from .edit import HELP, EditError
 from .host import ProgramError, compile_program
+from .interp import interpreted
 from .project import Project
-from .syntax import SyntaxProblem, parse_program, print_program
+from .syntax import Program, SyntaxProblem, parse_program, print_program
 from .values import encode
-from .world import Fail, Script, run_call, run_scenario
+from .world import Fail, Script, Undecided, run_call, run_scenario
 
 
 def build() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ifl", description=__doc__)
     parser.add_argument("-C", dest="root", default=".", help="project directory")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("guide", help="the language on one page")
+    guide = sub.add_parser("guide", help="the language on one page; `guide idioms`: writing and using idioms")
+    guide.add_argument("topic", nargs="?", choices=["idioms"])
+    sub.add_parser("status", help="what is done, open, refused and believed: start here if you did not see the work so far")
     sub.add_parser("overview", help="every declaration, one line each")
     show = sub.add_parser("show", help="full text of the named declarations, or of everything")
     show.add_argument("names", nargs="*")
@@ -33,9 +36,20 @@ def build() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     edit.add_argument("--at", metavar="REV", help="refuse unless the program is at this revision")
-    edit.add_argument("--change-contracts", action="store_true", help="allow changes to invariants, ensures and flows")
+    edit.add_argument("--since", metavar="REV", help="the edits were written for REV: refuse only if later changes touch the same things")
+    edit.add_argument("--change-contracts", action="store_true", help="allow changes to invariants, laws, ensures and flows")
     edit.add_argument("--dry-run", action="store_true", help="report what would happen, and change nothing")
-    sub.add_parser("check", help="type-check, run tests, explore")
+    sub.add_parser("check", help="type-check, run tests, test laws, explore")
+    attempt = sub.add_parser("try", help="try expressions for an open ?HOLE, and show what tells them apart")
+    attempt.add_argument("hole")
+    attempt.add_argument("options", nargs="+")
+    idioms = sub.add_parser("idioms", help="list the idioms of library.ifl, or show the named ones")
+    idioms.add_argument("names", nargs="*")
+    note = sub.add_parser("note", help="record something no check covers: a question, an assumption, a decision")
+    note.add_argument("kind", choices=["question", "assumption", "decision"])
+    note.add_argument("text")
+    note.add_argument("--about", nargs="*", default=[], metavar="NAME", help="it is marked stale when these change")
+    sub.add_parser("release", help="check that nothing is open, broken or untested, and write the program as Python")
     diff = sub.add_parser("diff", help="semantic diff between revisions (default: the last change)")
     diff.add_argument("revisions", nargs="*")
     sub.add_parser("log", help="list revisions")
@@ -56,7 +70,7 @@ def build() -> argparse.ArgumentParser:
 
 def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
     if args.command == "guide":
-        return True, (Path(__file__).parent / "guide.md").read_text().rstrip()
+        return True, (Path(__file__).parent / ("idioms.md" if args.topic else "guide.md")).read_text().rstrip()
     if args.command == "convert" and args.source:
         program = parse_program(Path(args.source).read_text())
     else:
@@ -69,14 +83,18 @@ def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
             "log": lambda: project.log(),
             "rollback": lambda: project.rollback(args.revision),
             "discard": lambda: project.discard(),
+            "idioms": lambda: project.idioms(*args.names),
+            "note": lambda: project.note(args.kind, args.text, args.about),
         }
         if args.command in simple:
             return True, simple[args.command]()
-        if args.command == "check":
-            return project.check()
+        if args.command in ("check", "status", "release"):
+            return getattr(project, args.command)()
+        if args.command == "try":
+            return project.attempt(args.hole, args.options)
         if args.command == "edit":
-            return project.edit(stdin, args.at, args.change_contracts, args.dry_run)
-        program = project.load()
+            return project.edit(stdin, args.at, args.change_contracts, args.dry_run, args.since)
+        program = project.whole(project.load())
     if args.command == "convert" and args.to == "graph":
         return True, json.dumps(program, indent=1)
     if args.command == "convert" and args.to == "text":
@@ -94,6 +112,8 @@ def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
             return True, json.dumps(encode(run_call(app, app.empty_state(), args.name, values, Script([]))))
         except Fail as exc:
             return False, f"fails {exc.code}"
+        except Undecided:
+            return False, stopped(program, args.name, values)
     if args.command == "run":
         seen: dict[str, Any] = {}
         app.invariants["_"] = lambda world: bool(seen.update(world.state) or True)
@@ -103,6 +123,16 @@ def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
         lines += [f"applied {e}: {json.dumps(encode(c))}" for e, calls in seen.get("l", {}).items() for c in calls]
         return not problem, "\n".join([problem or "ran to the end", *lines])
     return True, compiled.source.rstrip()
+
+
+def stopped(program: Program, name: str, values: dict[str, Any]) -> str:
+    """Where a call reached a hole, and the computation that is left."""
+    app = interpreted(program)
+    try:
+        run_call(app, app.empty_state(), name, values, Script([]))
+    except Undecided as exc:
+        return "\n".join([exc.text(), "left to do:", *(f"  {line}" for line in exc.waiting)])
+    raise AssertionError("the two backends disagree about reaching a hole")
 
 
 def guarded(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
@@ -119,16 +149,21 @@ def guarded(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
 _TEXT = {"type": "string"}
 _FLAG = {"type": "boolean"}
 TOOLS: dict[str, tuple[str, dict[str, Any], list[str]]] = {
-    "guide": ("The language on one page. Read this first.", {}, []),
+    "guide": ("The language on one page. Read this first. topic `idioms`: writing and using idioms.", {"topic": _TEXT}, []),
+    "status": ("What is done, open, refused and believed. Start here if you did not see the work so far.", {}, []),
     "overview": ("List every declaration, one line each.", {}, []),
     "show": ("Full text, with statement ids, of named declarations (all if empty).", {"names": {"type": "array", "items": _TEXT}}, []),
     "deps": ("What a declaration, Table.field or effect depends on and affects.", {"name": _TEXT}, ["name"]),
     "edit": (
         f"Apply edits, all or nothing, check, and commit if everything passes. Edits:\n{HELP}",
-        {"edits": _TEXT, "at": _TEXT, "change_contracts": _FLAG, "dry_run": _FLAG},
+        {"edits": _TEXT, "at": _TEXT, "since": _TEXT, "change_contracts": _FLAG, "dry_run": _FLAG},
         ["edits"],
     ),
     "check": ("Type-check, run the tests and explore for violations.", {}, []),
+    "try": ("Try expressions for an open ?HOLE, and show what tells them apart.", {"hole": _TEXT, "options": {"type": "array", "items": _TEXT}}, ["hole", "options"]),
+    "idioms": ("List the idioms of library.ifl, or show the named ones.", {"names": {"type": "array", "items": _TEXT}}, []),
+    "note": ("Record a question, assumption or decision that no check covers; stale when what it is `about` changes.", {"kind": _TEXT, "text": _TEXT, "about": {"type": "array", "items": _TEXT}}, ["kind", "text"]),
+    "release": ("Refuse unless nothing is open, broken or untested; then write the program as Python.", {}, []),
     "diff": ("Semantic diff between revisions (default: the last change).", {"revisions": {"type": "array", "items": _TEXT}}, []),
     "log": ("List revisions.", {}, []),
     "rollback": ("Go back to a revision, as a new one.", {"revision": _TEXT}, ["revision"]),
@@ -140,12 +175,13 @@ TOOLS: dict[str, tuple[str, dict[str, Any], list[str]]] = {
 
 def call_tool(root: str, name: str, given: dict[str, Any]) -> tuple[bool, str]:
     argv = ["-C", root, name]
-    for flag in ("at", "change_contracts", "dry_run"):
+    for flag in ("at", "since", "change_contracts", "dry_run"):
         if given.get(flag):
-            argv += [f"--{flag.replace('_', '-')}", *([given[flag]] if flag == "at" else [])]
-    for key in ("names", "revisions"):
+            argv += [f"--{flag.replace('_', '-')}", *([given[flag]] if flag in ("at", "since") else [])]
+    argv += [given[key] for key in ("name", "revision", "args", "steps", "topic", "hole", "kind", "text") if key in given]
+    for key in ("names", "revisions", "options"):
         argv += given.get(key, [])
-    argv += [given[key] for key in ("name", "revision", "args", "steps") if key in given]
+    argv += ["--about", *given["about"]] if given.get("about") else []
     return guarded(build().parse_args(argv), given.get("edits", ""))
 
 

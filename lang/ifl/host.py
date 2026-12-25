@@ -37,5 +37,6 @@ def compile_program(program: Program) -> tuple[App, Compiler]:
         invariants=names["INVARIANTS"],
         schema=names["SCHEMA"],
         flows={key: frozenset(pairs) for key, pairs in names["FLOWS"].items()},
+        laws=names["LAWS"],
     )
     return app, compiled

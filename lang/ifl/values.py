@@ -88,12 +88,19 @@ def fits(got: Type, want: Type) -> bool:
 
 
 def join(a: Type, b: Type) -> Type | None:
-    """The type covering both, if one covers the other."""
-    if a == ("none",) and b[0] not in ("opt", "none"):
-        return ("opt", b)
-    if b == ("none",) and a[0] not in ("opt", "none"):
-        return ("opt", a)
-    return b if fits(a, b) else a if fits(b, a) else None
+    """The type covering both. An unknown part, as in `[]`, takes the other's type."""
+    if a == b or b == ("any",):
+        return a
+    if a == ("any",):
+        return b
+    if ("none",) in (a, b) or "opt" in (a[0], b[0]):
+        inner = [t[1] if t[0] == "opt" else t for t in (a, b) if t != ("none",)]
+        joined = inner[0] if len(inner) == 1 else join(*inner)
+        return joined and ("opt", joined)
+    if a[0] == b[0] in ("list", "map"):
+        parts = [join(x, y) for x, y in zip(a[1:], b[1:])]
+        return None if None in parts else (a[0], *parts)
+    return None
 
 
 class Map(dict):
@@ -164,6 +171,9 @@ class Schema:
         if (kind in ("text", "ref") and isinstance(data, str)) or (kind == "bool" and isinstance(data, bool)):
             return data
         raise ValueError(f"{data!r} is not {show_type(node)}")
+
+    def decode_all(self, params: dict[str, str], data: dict[str, Any]) -> dict[str, Any]:
+        return {k: self.decode(params[k], v) for k, v in data.items()}
 
     def _fields(self, name: str, fields: dict[str, str], data: dict[str, Any]) -> Any:
         if set(data) != set(fields):

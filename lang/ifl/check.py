@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from .syntax import KINDS, RESERVED, Expr, Program, Stmt, blocks, parse_expr
+from .syntax import KINDS, RESERVED, Expr, Program, Stmt, blocks, parse_expr, splices
 from .values import BUILTINS, SCALARS, Type, fits, join, parse_type, show_type
 
 Scope = dict[str, Type]
@@ -55,6 +55,17 @@ class Facts:
     calls: set[str] = field(default_factory=set)
     #: can stop with an error of its own: `ensures`, or division by a variable
     partial: bool = False
+    #: open decisions that running it can reach
+    holes: set[str] = field(default_factory=set)
+
+
+@dataclass
+class Hole:
+    """An open decision: what is needed, and what is there to decide it with."""
+
+    where: str
+    type: Type | None  #: None for a hole that stands for statements
+    scope: Scope
 
 
 class _Bad(Exception):
@@ -71,7 +82,7 @@ def ends(body: list[Stmt]) -> bool:
     if not body:
         return False
     last = body[-1]
-    if last["do"] in ("return", "fail", "break", "continue"):
+    if last["do"] in ("return", "fail", "break", "continue", "hole"):
         return True
     if last["do"] == "while":
         return last["cond"] == "true" and not leaves(last["body"])
@@ -89,6 +100,10 @@ def leaves(body: list[Stmt]) -> bool:
 class Compiler:
     def __init__(self, program: Program) -> None:
         self.p = program
+        for kind in KINDS:
+            program.setdefault(kind, {})
+        self.holes: dict[str, Hole] = {}
+        self.shift = 0  #: where the expression being checked starts in its template
         self.problems: list[Problem] = []
         self.facts: dict[str, Facts] = {}
         self.uses: list[Use] = []
@@ -106,6 +121,11 @@ class Compiler:
         self.problem(message)
         return _Bad()
 
+    def skipped(self) -> None:
+        """Something was left out of the output. That is only right if its cause was reported."""
+        if not self.problems:
+            self.problem("this could not be checked")
+
     @staticmethod
     def hint(name: str, options: Iterable[str]) -> str:
         options = list(options)
@@ -115,7 +135,8 @@ class Compiler:
     def use(self, entity: tuple[str, ...], holder: Any = None, key: Any = None, pos: int | None = None) -> None:
         if holder is None:
             holder, key = self.at
-        self.uses.append(Use(entity, self.here, holder, key, pos))
+        inside = pos is not None and pos >= 0
+        self.uses.append(Use(entity, self.here, holder, key, pos + self.shift if inside else pos))
 
     def member(self, owner: str, name: str, options: Iterable[str], what: str) -> None:
         if name not in options:
@@ -193,6 +214,20 @@ class Compiler:
     def x_bool(self, node: Expr, scope: Scope, want: Type | None) -> tuple[Type, str]:
         return BOOL, repr(node[1])
 
+    def open(self, name: str, type_: Type | None, scope: Scope) -> str:
+        if self.owner in self.p["invariants"] or self.owner in self.p["laws"] or not self.in_body:
+            raise self.bad(f"?{name}: only the body of a routine can be left open, not a rule or a default")
+        if name in self.holes:
+            raise self.bad(f"?{name} is used twice; every open decision needs its own name")
+        self.holes[name] = Hole(self.here, type_, {n: t for n, t in scope.items() if t != ANY})
+        self.now.holes.add(name)
+        return f"db.hole({name!r}, {{{', '.join(f'{n!r}: {pyname(n)}' for n in self.holes[name].scope)}}})"
+
+    def x_hole(self, node: Expr, scope: Scope, want: Type | None) -> tuple[Type, str]:
+        if want is None or ANY in walk_type(want) or NONE in walk_type(want):
+            raise self.bad(f"say what type ?{node[1]} has: `let x: <type> = ?{node[1]}`")
+        return want, self.open(node[1], want, scope)
+
     def x_none(self, node: Expr, scope: Scope, want: Type | None) -> tuple[Type, str]:
         return NONE, "None"
 
@@ -213,7 +248,9 @@ class Compiler:
         _, name, pos = node
         if name in scope:
             self.use((self.owner, name), pos=pos)
-            if scope[name] == ANY:  # its declaration had a problem, which is reported there
+            if scope[name] == ANY:  # its declaration had a problem, or it goes through `[]`
+                if not self.problems:
+                    self.problem(f"the type of {name} is not known here; give what it comes from a type")
                 raise _Bad
             return scope[name], pyname(name)
         if name in self.p["tables"]:
@@ -381,7 +418,7 @@ class Compiler:
         if op in ("and", "or", "implies"):
             left, right = self.boolean(a, scope), self.boolean(b, scope)
             return BOOL, f"(not {left} or {right})" if op == "implies" else f"({left} {op} {right})"
-        if a[0] == "name" and a[1] not in scope:  # maybe a variant: learn its enum from the other side
+        if a[0] == "hole" or (a[0] == "name" and a[1] not in scope):  # its type may come from the other side
             right_type, right = self.expr(b, scope)
             left_type, left = self.expr(a, scope, right_type)
         else:
@@ -475,6 +512,7 @@ class Compiler:
             try:
                 out += [f"    {line}" for line in getattr(self, f"s_{stmt['do']}")(stmt, scope)]
             except _Bad:  # go on, so that one edit gets all its problems at once
+                self.skipped()
                 if stmt.get("name") and stmt["do"] != "for":
                     scope.setdefault(stmt["name"], ANY)
             if ends([stmt]) and i + 1 < len(body):
@@ -598,6 +636,39 @@ class Compiler:
             raise self.bad(f"declare what {self.owner} returns: `-> <type>` after its parameters")
         return [f"return {self.typed(stmt, 'value', self.known(returns), scope)[1]}"]
 
+    def s_hole(self, stmt: Stmt, scope: Scope) -> list[str]:
+        return [self.open(stmt["name"], None, scope)]
+
+    def template(self, stmt: Stmt, key: str, scope: Scope) -> str:
+        """Python for a text with `$name` and `$(expression)` in it."""
+        try:
+            parts = splices(stmt[key])
+        except Exception as exc:
+            raise self.bad(f"in emitted code: {getattr(exc, 'message', exc)}") from None
+        codes = []
+        for part in parts:
+            if isinstance(part, str):
+                codes.append(repr(part))
+                continue
+            node, self.shift = part
+            self.at = (stmt, key)
+            try:
+                type_, code = self.expr(node, scope)
+            finally:
+                self.shift = 0
+            if type_ not in (TEXT, INT, BOOL):
+                raise self.bad(f"emitted code can only take a text, a number or a truth value, not {show_type(type_)}")
+            codes.append(f"B['str']({code})")
+        return " + ".join(codes)
+
+    def s_emit(self, stmt: Stmt, scope: Scope) -> list[str]:
+        self.changes("emit edits")
+        if "Edit" not in self.p["tables"]:
+            raise self.bad("`emit` is for idioms, which live in library.ifl")
+        self.now.writes |= {"Edit.*", "Edit.head", "Edit.code"}
+        code = self.template(stmt, "text", scope) if "text" in stmt else "''"
+        return [f"db.insert('Edit', head={self.template(stmt, 'head', scope)}, code={code})"]
+
     def s_fail(self, stmt: Stmt, scope: Scope) -> list[str]:
         self.now.fails.add(stmt["code"])
         return [f"raise Fail({stmt['code']!r})"]
@@ -710,20 +781,25 @@ class Compiler:
             try:
                 checks.append(f"    {name!r}: lambda db: {self.typed(decl, 'expr', BOOL, {})[1]},\n")
             except _Bad:
-                pass
+                self.skipped()
+        laws = [self.law(name, decl) for name, decl in p["laws"].items()]
         self.close_facts()
+        for name, decl in p["laws"].items():
+            self.here, self.line = name, decl.get("line")
+            if reads := self.facts[name].reads:
+                self.problem(f"a law is about functions of their arguments, but this one reads {', '.join(sorted(reads))}")
         for name, decl in p["operations"].items():
             self.here, self.line = name, decl.get("line")
             can, does = set(decl.get("can", [])), self.facts[name].effects
             for effect in sorted(does - can):
                 self.problem(f"can {effect} (directly or through a call), so its header must say `can {effect}`")
-            for effect in sorted(can - does):
+            for effect in sorted(can - does) if not self.facts[name].holes else ():
                 self.problem(f"says `can {effect}` but never does")
         listing = "\n".join(
             f"{kind.upper()} = {{{', '.join(f'{n!r}: f_{n}' for n, d in p[kind].items() if not d.get('internal'))}}}"
             for kind in ("functions", "operations")
         )
-        out.append(f"INVARIANTS = {{\n{''.join(checks)}}}\n{listing}\n")
+        out.append(f"INVARIANTS = {{\n{''.join(checks)}}}\nLAWS = {{\n{''.join(laws)}}}\n{listing}\n")
         return "\n".join(out)
 
     def enter(self, name: str, decl: dict[str, Any]) -> None:
@@ -731,6 +807,25 @@ class Compiler:
         self.line = decl.get("line")
         self.now = self.facts[name] = Facts()
         self.vars: set[str] = set()
+        self.in_body = "body" in decl
+
+    def law(self, name: str, decl: dict[str, Any]) -> str:
+        """Every argument that satisfies `where` must satisfy the law."""
+        self.enter(name, decl)
+        scope: Scope = {}
+        for param in decl["params"]:
+            scope[param] = self.type(decl["params"], param)
+            self.use((name, param), decl["params"], param, -1)
+            if any(t[0] == "ref" for t in walk_type(scope[param])):
+                self.problem("a law is about plain values, so it cannot take a reference to a row")
+        try:
+            where = self.typed(decl, "where", BOOL, scope)[1] if "where" in decl else "True"
+            holds = self.typed(decl, "expr", BOOL, scope)[1]
+        except _Bad:
+            self.skipped()
+            return ""
+        args = "".join(f", {pyname(p)}" for p in decl["params"])
+        return f"    {name!r}: ({decl['params']!r}, lambda db{args}: {where}, lambda db{args}: {holds}),\n"
 
     def schema(self) -> str:
         records, enums = {}, {}
@@ -767,7 +862,7 @@ class Compiler:
                     try:
                         default = self.typed(spec, "default", type_, {})[1]
                     except _Bad:
-                        pass
+                        self.skipped()
                 fields.append(f"{name!r}: ({spec['type']!r}, {default})")
             tables.append(f"    {table!r}: {{{', '.join(fields)}}},\n")
             for name in decl.get("flows", {}):
@@ -834,12 +929,13 @@ class Compiler:
         lines = [f"def f_{name}(db{params}):", *(f"    {line}" for line in ["def body():", *body]), "    v_result = body()"]
         # A `var` parameter does not exist, so the closure reads parameters only.
         inner = {**scope, "result": returns} if returns else scope
+        self.in_body = False
         for i, text in enumerate(decl["ensures"]):
             try:
                 code = self.typed(decl["ensures"], i, BOOL, inner)[1]
                 lines += [f"    if not {code}:", f"        raise Violation({f'ensures of {name}'!r}, {text!r})"]
             except _Bad:
-                pass
+                self.skipped()
         return "\n".join([*lines, "    return v_result", ""])
 
     def close_facts(self) -> None:
@@ -849,7 +945,7 @@ class Compiler:
             changed = False
             for facts in self.facts.values():
                 for callee in [self.facts[c] for c in facts.calls if c in self.facts]:
-                    for name in ("reads", "writes", "effects", "fails", "calls"):
+                    for name in ("reads", "writes", "effects", "fails", "calls", "holes"):
                         mine, theirs = getattr(facts, name), getattr(callee, name)
                         changed |= not theirs <= mine
                         mine |= theirs
@@ -881,7 +977,7 @@ def slice_for(program: Program, facts: dict[str, Facts], changed: set[str]) -> S
     operations, functions = set(program["operations"]), set(program["functions"])
     invariants = set(program["invariants"])
     everything = Slice(invariants, operations, functions)
-    if changed - operations - functions - invariants:
+    if changed - operations - functions - invariants - set(program["laws"]):
         return everything
     changed = changed | {n for n, f in facts.items() if f.calls & changed}
     edited = changed & operations

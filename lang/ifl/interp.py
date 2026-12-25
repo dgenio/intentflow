@@ -10,9 +10,19 @@ from typing import Any
 
 from .check import Compiler
 from .host import compile_program
-from .syntax import Expr, Program, Stmt, parse_expr
+from .syntax import (
+    Expr,
+    Program,
+    Stmt,
+    holes_in,
+    parse_expr,
+    print_statement,
+    print_statements,
+    show,
+    splices,
+)
 from .values import BUILTINS, Map, at, variant
-from .world import App, Fail, Violation, World
+from .world import App, Fail, Undecided, Violation, World
 
 _OPS = {
     "==": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge,
@@ -53,6 +63,8 @@ class Interpreter:
             return node[1]
         if kind == "none":
             return None
+        if kind == "hole":
+            return w.hole(node[1], dict(env))
         if kind == "name":
             name = node[1]
             if name in env:
@@ -137,11 +149,45 @@ class Interpreter:
         """Run a block. Names it declares vanish after it; assignments stay."""
         inner = dict(env)
         try:
-            for stmt in body:
-                self.statement(w, stmt, inner)
+            for i, stmt in enumerate(body):
+                try:
+                    self.statement(w, stmt, inner)
+                except Undecided as stop:
+                    if not stop.waiting:
+                        stop.waiting.append(self.residual(w, stmt, inner))
+                    stop.waiting += print_statements(body[i + 1 :], 0)
+                    raise
         finally:
             for name in env:
                 env[name] = inner[name]
+
+    def residual(self, w: World, stmt: Stmt, env: Env) -> str:
+        """The statement that stopped, with everything already decided replaced by its value."""
+
+        variants = {v for e in self.p["enums"].values() for v in e["variants"]}
+        known = {*env, *variants, *self.p["tables"], *self.p["effects"]}
+
+        def bound(node: Any) -> bool:
+            """Does it only use names that have a value here, and not a hole?"""
+            if not isinstance(node, tuple) or not node:
+                return True
+            return node[0] != "hole" and (node[0] != "name" or node[1] in known) and all(map(bound, node))
+
+        def reduce(node: Any) -> Any:
+            if not isinstance(node, tuple) or not node:
+                return node
+            if isinstance(node[0], str) and bound(node):
+                try:
+                    return literal(self.expr(w, node, env))
+                except Exception:  # noqa: BLE001 - it would fail: show it as it is
+                    return node
+            return tuple(map(reduce, node))
+
+        for key in ("value", "cond", "source", "where", "row"):
+            if key in stmt and holes_in(parsed := parse_expr(stmt[key])):
+                self.where = (stmt, key)
+                stmt = {**stmt, key: show(reduce(parsed))}
+        return print_statement(stmt)
 
     def leaves(self, w: World, body: list[Stmt], env: Env) -> bool:
         """Run a loop's body once. Did it `break`?"""
@@ -210,6 +256,17 @@ class Interpreter:
             raise _Return(self.text(w, s, "value", env) if "value" in s else None)
         elif do == "fail":
             raise Fail(s["code"])
+        elif do == "hole":
+            w.hole(s["name"], dict(env))
+        elif do == "emit":
+            w.insert("Edit", head=self.fill(w, s, "head", env), code=self.fill(w, s, "text", env))
+
+    def fill(self, w: World, s: Stmt, key: str, env: Env) -> str:
+        """A template with its `$` parts evaluated."""
+        self.where, out = (s, key), []
+        for part in splices(s.get(key, "")):
+            out.append(part if isinstance(part, str) else BUILTINS["str"][2](self.expr(w, part[0], env)))
+        return "".join(out)
 
     def call(self, w: World, kind: str, name: str, args: Env) -> Any:
         decl, result = self.p[kind][name], None
@@ -219,10 +276,32 @@ class Interpreter:
             self.block(w, decl["body"], dict(args))
         except _Return as done:
             result = done.value
+        except Undecided as stop:
+            stop.waiting.append(f"in {name}({', '.join(f'{k}: {show(literal(v))}' for k, v in args.items())})")
+            raise
         for i, text in enumerate(decl.get("ensures", [])):
             if not self.text(w, decl["ensures"], i, {**args, "result": result}):
                 raise Violation(f"ensures of {name}", text)
         return result
+
+
+def literal(value: Any) -> Expr:
+    """A value as the expression that gives it."""
+    if value is None:
+        return ("none",)
+    if isinstance(value, bool):
+        return ("bool", value)
+    if isinstance(value, int):
+        return ("int", value) if value >= 0 else ("neg", ("int", -value))
+    if isinstance(value, str):
+        return ("text", value)
+    if isinstance(value, dict):
+        return ("map", tuple((literal(k), literal(v)) for k, v in value.items()))
+    if hasattr(value, " names"):
+        fields = dict(zip(getattr(value, " names"), map(literal, value)))
+        name = type(value).__name__
+        return ("call", name, tuple(fields.values()), 0) if getattr(value, " variant") else ("record", name, tuple((k, v, 0) for k, v in fields.items()), 0)
+    return ("list", tuple(map(literal, value)))
 
 
 def interpreted(program: Program) -> App:
@@ -236,6 +315,11 @@ def interpreted(program: Program) -> App:
     for kind in ("functions", "operations"):
         known = getattr(app, kind)
         setattr(app, kind, {name: (params, routine(kind, name)) for name, (params, _) in known.items()})
+
+    def rule(decl: dict[str, Any], key: str) -> Any:
+        return lambda w, *args: run.text(w, decl, key, dict(zip(decl["params"], args))) if key in decl else True
+
+    app.laws = {n: (d["params"], rule(d, "where"), rule(d, "expr")) for n, d in program["laws"].items()}
     app.invariants = {
         name: (lambda world, decl=decl: run.text(world, decl, "expr", {})) for name, decl in program["invariants"].items()
     }

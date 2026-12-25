@@ -18,6 +18,7 @@ from .check import Compiler, Problem, Use
 from .syntax import (
     KINDS,
     RESERVED,
+    Parser,
     Program,
     Stmt,
     SyntaxProblem,
@@ -28,6 +29,7 @@ from .syntax import (
     parse_statements,
     print_statement,
     show,
+    strip,
     walk,
 )
 
@@ -46,34 +48,71 @@ add-field TABLE NAME TYPE [= DEFAULT] [using EXPR]
 add-value ENUM VALUE        add-flow TABLE FIELD OLD -> NEW
 rename OLD NEW              a declaration, or OWNER.MEMBER (field, variant, parameter, local
                             variable, outcome), with every use
+fill HOLE EXPRESSION        decide an open ?HOLE; or `fill HOLE`, then statements
+apply IDIOM(arg: value)     run an idiom of library.ifl, which makes edits of its own
+intent TEXT                 what this change is for; kept in the history
+keep NAME(x: T) where C: E  a law for this change only; `old.f(x)` is f as last committed
 Content lines are indented by at least one space. Edits run in order, all or nothing."""
 
-_WITH_CONTENT = ("add", "replace", "after", "before", "append")
+_WITH_CONTENT = ("add", "replace", "after", "before", "append", "fill", "keep")
 
 
 class EditError(Exception):
     pass
 
 
-def apply(program: Program, edits: list[dict[str, Any]]) -> tuple[Program, list[Problem]]:
+def apply(program: Program, edits: list[dict[str, Any]], library: Any = None) -> tuple[Program, list[Problem]]:
     """Return (new program, problems). With problems, the program is the old one."""
-    new = copy.deepcopy(program)
+    return run(program, edits, library)[:2]
+
+
+def run(program: Program, edits: list[dict[str, Any]], library: Any = None) -> tuple[Program, list[Problem], list[dict[str, Any]]]:
+    """Like `apply`, and also return the edits made, with idioms replaced by what they emitted.
+
+    An idiom sees the program as the edits before it left it, so idioms compose in order."""
+    new, done, queue = copy.deepcopy(program), [], [dict(e) for e in edits]
     for kind in KINDS:
         new.setdefault(kind, {})
-    for i, edit in enumerate(edits, 1):
+    while queue:
+        edit = queue.pop(0)
+        done.append(edit)
         try:
-            _EDITS[edit["edit"]](new, edit)
+            if edit["edit"] == "apply":
+                queue = _expand(new, edit, library) + queue
+                if len(done) > 400:
+                    raise EditError("idioms keep applying each other")
+            else:
+                _EDITS[edit["edit"]](new, edit)
         except KeyError as exc:
-            return program, [Problem(f"edit {i}", f"unknown edit or missing argument {exc}")]
-        except (EditError, SyntaxProblem) as exc:
-            return program, [Problem(f"edit {i} ({edit['edit']} {edit.get('at', '')})".replace(" )", ")"), str(exc))]
+            return program, [Problem(f"edit {len(done)}", f"unknown edit or missing argument {exc}")], done
+        except (EditError, SyntaxProblem, ValueError) as exc:
+            by = f", emitted by {edit['by']}" if "by" in edit else ""
+            where = f"edit {len(done)} ({edit['edit']} {edit.get('at', '')}{by})".replace(" )", ")")
+            return program, [Problem(where, str(exc))], done
     for kind in KINDS:
         for decl in new[kind].values():
             decl.pop("line", None)
             for stmt in walk(decl.get("body", [])):
                 stmt.pop("line", None)
     problems = Compiler(new).problems
-    return (program, problems) if problems else (new, [])
+    return (program, problems, done) if problems else (new, [], done)
+
+
+def _expand(p: Program, edit: dict[str, Any], library: Any) -> list[dict[str, Any]]:
+    match = re.fullmatch(r"(\w+)(?:@(\w+))?\s*\((.*)\)", edit["at"], re.S)
+    if not match:
+        raise EditError("expected: apply IDIOM(name: value, ...)")
+    if library is None:
+        raise EditError("there is no library.ifl here, so there are no idioms")
+    name, version, args = match.groups()
+    chosen = library(name, version)
+    edit["version"] = chosen.version(name)
+    made = parse_edits(chosen.expand(name, Parser(f"({args})").args(), p))
+    return [{**e, "by": name} for e in made]
+
+
+def format_edits(edits: list[dict[str, Any]]) -> str:
+    return "\n".join(f"{e['edit']} {e['at']}".rstrip() + "\n" + e.get("content", "") for e in edits).replace("\n\n", "\n")
 
 
 def parse_edits(text: str) -> list[dict[str, Any]]:
@@ -89,12 +128,14 @@ def parse_edits(text: str) -> list[dict[str, Any]]:
         word, _, rest = line.strip().partition(" ")
         if word not in _EDITS:
             raise EditError(f"unknown edit {word!r}. Edits:\n{HELP}")
-        rest = rest.strip().rstrip(":")
+        rest = rest.strip() if word == "keep" else rest.strip().rstrip(":")
         edit: dict[str, Any] = {"edit": word, "at": rest}
         if word in _WITH_CONTENT:
             edit["content"] = ""
             if word == "add" and rest:  # `add invariant x: ...` on one line
                 edit = {"edit": word, "at": "", "content": line.strip()[4:] + "\n"}
+            if word == "keep":
+                edit = {"edit": word, "at": "", "content": rest + "\n"}
         edits.append(edit)
     return edits
 
@@ -184,9 +225,10 @@ def _set(p: Program, edit: dict[str, Any]) -> None:
     old, arrow, new = change.partition("=>")
     _, body, i = _locate(p, at)
     line, old, new = print_statement(body[i]), old.strip(), new.strip()
-    if not arrow or line.count(old) != 1:
+    whole = re.compile(r"(?<!\w)" * old[:1].isalnum() + re.escape(old) + r"(?!\w)" * old[-1:].isalnum())
+    if not arrow or not old or len(whole.findall(line)) != 1:
         raise EditError(f"expected: set {at} OLD => NEW, with OLD exactly once in `{line}`")
-    line = line.replace(old, new)
+    line = whole.sub(lambda _: new, line)
     # Parse the line with empty blocks, then put the old blocks back.
     empty = "{ }" if blocks(body[i]) or "cases" in body[i] else ""
     stmt = parse_statements(f"{line} {empty}")[0]
@@ -194,6 +236,27 @@ def _set(p: Program, edit: dict[str, Any]) -> None:
         raise EditError("`set` cannot change the kind of statement; use `replace`")
     kept = ("id", "note", *(("then", "else", "body", "cases") if empty else ()))
     body[i] = {**stmt, **{k: v for k, v in body[i].items() if k in kept}}
+
+
+def _fill(p: Program, edit: dict[str, Any]) -> None:
+    name, _, text = edit["at"].removeprefix("?").partition(" ")
+    hole = Compiler(p).holes.get(name)
+    if hole is None:
+        raise EditError(f"there is no open decision ?{name}" + Compiler.hint(name, Compiler(p).holes))
+    _, body, i = _locate(p, hole.where)
+    if hole.type is None:
+        body[i : i + 1] = parse_statements(text or edit["content"])
+        return assign_ids(p)
+    inner = f"({show(parse_expr(text or edit['content']))})"
+
+    def filled(node: Any) -> Any:
+        """Every expression of the statement itself, but not of the blocks under it."""
+        if isinstance(node, str) and f"?{name}" in node:
+            return show(parse_expr(re.sub(rf"\?{name}\b", lambda _: inner, node)))
+        return node
+
+    for key, value in body[i].items():
+        body[i][key] = {k: filled(v) for k, v in value.items()} if isinstance(value, dict) else filled(value)
 
 
 def _delete(p: Program, edit: dict[str, Any]) -> None:
@@ -304,5 +367,33 @@ def references(p: Program, entity: tuple[str, ...]) -> list[Use]:
 _EDITS = {
     "add": _add, "replace": _replace, "delete": _delete, "after": _insert(1), "before": _insert(0),
     "append": _append, "add-field": _add_field, "add-value": _add_value, "add-flow": _add_flow,
-    "rename": _rename, "set": _set,
+    "rename": _rename, "set": _set, "fill": _fill, "apply": _expand,
+    # These say something about the change and do nothing to the program.
+    "intent": lambda p, edit: None, "keep": lambda p, edit: None,
 }
+
+
+# -- laws about a change
+
+
+def with_old(new: Program, old: Program, laws: list[str]) -> tuple[Program, list[str]]:
+    """The new program plus laws in which `old.f` is the old program's f.
+
+    Everything f uses comes along as `old_...`, except types that are the same."""
+    text = "\n".join(f"law {law}" for law in laws)
+    wanted = set(re.findall(r"\bold\.(\w+)", text))
+    facts = Compiler(old).facts
+    if unknown := sorted(n for n in wanted if n not in old["functions"]):
+        raise EditError(f"`old.` works for a fn of the program before this change, and {unknown[0]} is not one")
+    needed = wanted.union(*(facts[n].calls for n in wanted))
+    before = copy.deepcopy(old)
+    changed = [n for k in ("enums", "records") for n, d in old[k].items() if strip(d) != strip(new[k].get(n))]
+    for name in [*sorted(needed), *changed]:
+        _rename(before, {"at": f"{name} old_{name}"})
+    merged = copy.deepcopy(new)
+    for kind in ("enums", "records", "functions"):
+        merged[kind] |= {n: d for n, d in before[kind].items() if n.startswith("old_")}
+    found = parse_declarations(re.sub(r"\bold\.(\w+)", r"old_\1", text))
+    for _, name, decl in found:
+        merged["laws"][name] = decl
+    return merged, [name for _, name, _ in found]

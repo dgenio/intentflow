@@ -1,0 +1,9 @@
+# The total is shared out exactly.
+law nothing_lost(total: int, ids: [text]) where total >= 0 and ids != [] and len(distinct(ids)) == len(ids):
+  sum(s.cents for s in share_out(total, ids)) == total
+
+law nobody_owes(total: int, ids: [text]) where total >= 0 and ids != [] and len(distinct(ids)) == len(ids):
+  all s in share_out(total, ids): s.cents >= 0
+
+law order_does_not_matter(total: int, ids: [text]) where total >= 0 and ids != [] and len(distinct(ids)) == len(ids):
+  share_out(total, ids) == share_out(total, reverse(ids))

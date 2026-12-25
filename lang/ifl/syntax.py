@@ -12,6 +12,8 @@ drops only ids, which are assigned again on parsing.
 from __future__ import annotations
 
 import re
+from textwrap import dedent
+from textwrap import indent as shift
 from typing import Any, Iterator
 
 from .values import parse_type, show_type
@@ -20,21 +22,21 @@ Program = dict[str, dict[str, Any]]
 Expr = tuple
 Stmt = dict[str, Any]
 
-KINDS = ("enums", "records", "tables", "effects", "functions", "operations", "invariants")
+KINDS = ("enums", "records", "tables", "effects", "functions", "operations", "invariants", "laws")
 WORDS = {
     "enum": "enums", "record": "records", "table": "tables", "effect": "effects", "fn": "functions",
-    "operation": "operations", "invariant": "invariants",
+    "operation": "operations", "invariant": "invariants", "law": "laws",
 }  # fmt: skip
 RESERVED = {
     "let", "var", "if", "then", "else", "for", "in", "where", "by", "desc", "while", "match", "return", "fail", "require",
     "break", "continue", "perform", "call", "insert", "and", "or", "not", "implies", "all", "true", "false", "none", "some",
-    "unknown", *WORDS,
+    "unknown", "emit", *WORDS,
 }  # fmt: skip
 AGGREGATES = ("count", "sum", "any", "find", "min", "max")
 
 _TOKEN = re.compile(
     r'(?P<ws>[ \t\r]+)|(?P<comment>#[^\n]*)|(?P<nl>\n)|(?P<int>\d+)|(?P<str>"(?:[^"\\\n]|\\.)*")'
-    r"|(?P<name>[A-Za-z_]\w*)|(?P<op>->|==|!=|<=|>=|\?\?|[{}()\[\]:,.;<>=+\-*/%|?])|(?P<bad>.)"
+    r"|(?P<name>[A-Za-z_]\w*)|(?P<op>->|==|!=|<=|>=|\?\?|[{}()\[\]:,.;<>=+\-*/%|?$])|(?P<bad>.)"
 )
 _ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
 _COMPARE = ("==", "!=", "<", "<=", ">", ">=")
@@ -67,7 +69,7 @@ def tokenize(source: str) -> list[tuple[str, str, int, int]]:
 
 class Parser:
     def __init__(self, source: str) -> None:
-        self.tokens = tokenize(source)
+        self.source, self.tokens = source, tokenize(source)
         self.i = 0
         self.notes: list[str] = []
 
@@ -234,6 +236,8 @@ class Parser:
             return self.list()
         if self.accept("{"):
             return self.map()
+        if self.accept("?"):
+            return ("hole", self.name("a name for the open decision"), pos)
         self.i += 1
         if kind == "int":
             return ("int", int(text))
@@ -417,10 +421,14 @@ class Parser:
             return {"do": "return", "value": self.value()}
         if self.accept("fail"):
             return {"do": "fail", "code": self.name("an error code")}
+        if self.accept("emit"):
+            return self.emit()
         if self.peek("break", "continue"):
             self.i += 1
             return {"do": self.tokens[self.i - 1][1]}
         target = self.expr()
+        if target[0] == "hole" and not self.peek("="):
+            return {"do": "hole", "name": target[1]}
         step = self.peek("+", "-", "*") and self.tokens[self.i + 1][1] == "=" and self.tok[1]
         self.i += bool(step)
         if not self.accept("="):
@@ -436,6 +444,22 @@ class Parser:
         if target[0] == "field":
             return {"do": "set", "row": show(target[1]), "field": target[2], "value": show(value)}
         raise SyntaxProblem("only a `var`, a row's field, or one entry of either can be assigned", line)
+
+    def emit(self) -> Stmt:
+        """`emit EDIT` or `emit EDIT { code }`. Both are kept as text with `$` splices."""
+        start, line = self.tok[3], self.line
+        while self.tok[0] not in ("nl", "end") and self.tok[2] == line:
+            self.i += 1
+        head = self.source[start : self.tok[3]].strip()
+        if not head.endswith("{"):
+            return {"do": "emit", "head": head}
+        start, depth = self.tok[3], 1
+        while depth:
+            if self.tok[0] == "end":
+                raise SyntaxProblem("missing '}' after emit", line)
+            depth += self.peek("{") - self.peek("}")
+            self.i += 1
+        return {"do": "emit", "head": head[:-1].strip(), "text": dedent(self.source[start : self.tokens[self.i - 1][3]]).strip()}
 
     def cases(self, what: str) -> list[dict[str, Any]]:
         self.expect("{")
@@ -498,6 +522,12 @@ class Parser:
             self.expect(":")
             return kind, name, {"expr": self.value()}
         decl: dict[str, Any] = {"params": self.params()}
+        if word == "law":
+            self.wrap()
+            if self.accept("where"):
+                decl["where"] = self.value()
+            self.expect(":")
+            return kind, name, {**decl, "expr": self.value()}
         if word == "effect":
             self.expect("->")
             return kind, name, {**decl, "outcomes": self.alternatives("|", "an outcome")}
@@ -662,6 +692,8 @@ def show(node: Expr, outer: int = 0) -> str:
             level, text = 6, f"{show(node[1][1], 7)} not in {show(node[1][2], 7)}"
     elif kind == "in":
         level, text = 6, f"{show(node[1], 7)} in {show(node[2], 7)}"
+    elif kind == "hole":
+        text = f"?{node[1]}"
     elif kind == "neg":
         level, text = 9, f"-{show(node[1], 9)}"
     elif kind == "or_else":
@@ -694,6 +726,32 @@ def show(node: Expr, outer: int = 0) -> str:
     else:
         text = {"bool": lambda: str(node[1]).lower(), "none": lambda: "none"}.get(kind, lambda: str(node[1]))()
     return f"({text})" if level < outer else text
+
+
+def splices(text: str) -> list[str | tuple[Expr, int]]:
+    """A template as literal text and (expression, offset) pairs: `$name` or `$(expr)`."""
+    parts: list[str | tuple[Expr, int]] = []
+    at = 0
+    while (found := text.find("$", at)) >= 0:
+        parts.append(text[at:found])
+        if name := re.compile(r"[A-Za-z_]\w*").match(text, found + 1):
+            start, at = found + 1, name.end()
+            inner = name[0]
+        elif text[found + 1 : found + 2] == "(":
+            start = at = found + 2
+            depth = 1
+            while depth and at < len(text):
+                depth += {"(": 1, ")": -1}.get(text[at], 0)
+                at += 1
+            inner = text[start : at - 1]
+        else:
+            raise SyntaxProblem("write $name or $(expression) for a value inside emitted code", 0)
+        parts.append((parse_expr(inner), start))
+    return [*parts, text[at:]]
+
+
+def holes_in(node: Any) -> bool:
+    return isinstance(node, tuple) and (node[:1] == ("hole",) or any(map(holes_in, node)))
 
 
 def _tail(var: str, source: Expr, cond: Expr | None, outer: int = 0) -> str:
@@ -731,6 +789,8 @@ def print_statement(stmt: Stmt) -> str:
         "match": "match {value}",
         "fail": "fail {code}",
         "break": "break",
+        "hole": "?{name}",
+        "emit": "emit {head}",
         "continue": "continue",
         "return": "return {value}" if "value" in stmt else "return",
         "perform": f"perform {stmt.get('effect')}({_pairs(stmt.get('args', {}))})",
@@ -747,6 +807,12 @@ def print_statements(body: list[Stmt], indent: int = 1, ids: bool = False) -> li
     for stmt in body:
         if stmt.get("note"):
             line(f"# {stmt['note']}")
+        if "text" in stmt:
+            line(f"{print_statement(stmt)} {{", stmt)
+            for part in shift(stmt["text"], "  ").splitlines():
+                line(part)
+            line("}")
+            continue
         head, inner = print_statement(stmt), blocks(stmt)
         line(f"{head} {{" if inner or "cases" in stmt else head, stmt)
         if "cases" in stmt:
@@ -778,6 +844,9 @@ def signature(kind: str, name: str, decl: dict[str, Any]) -> str:
         return f"table {name} {{ {_pairs({f: spec['type'] for f, spec in decl['fields'].items()})} }}"
     if kind == "invariants":
         return f"invariant {name}: {decl['expr']}"
+    if kind == "laws":
+        where = f" where {decl['where']}" if "where" in decl else ""
+        return f"law {name}({_pairs(decl['params'])}){where}: {decl['expr']}"
     if kind == "effects":
         return f"effect {name}({_pairs(decl['params'])}) -> {' | '.join(decl['outcomes'])}"
     word = "fn" if kind == "functions" else "internal operation" if decl.get("internal") else "operation"

@@ -35,6 +35,7 @@ operation ship(order: ref Order) -> int can send {   # may change rows and perfo
 }
 
 invariant one_open: all c in Customer: count(o in Order where o.customer == c and o.status == open) <= 1
+law order_free(lines: [Line]) where len(lines) > 1: total(lines) == total(reverse(lines))
 ```
 
 **Types:** `int`, `text`, `bool`, a record or enum name, `ref Table`, `[T]`, `{K: V}`, and `T?` for a value that may be `none`.
@@ -58,7 +59,9 @@ fn top(source: text, n: int) -> [text] {
 }
 ```
 
-`ensures result >= 0` between a routine's header and its `{` is checked whenever it returns.
+`ensures result >= 0` between a routine's header and its `{` is checked whenever it returns. An `invariant` is about the tables and must hold after every step. A `law` is about functions: it is tested on a few hundred generated inputs that satisfy its `where`, which is evidence and not a proof.
+
+**Not decided yet:** write `?name` where an expression or a statement is missing. The program still runs; a call that needs the decision stops there and shows the values known at that point and what is left to do. `./ifl try name 'e1' 'e2'` tests candidates and shows an input that tells the good ones apart. `fill name EXPRESSION` decides it. If the requirements do not settle a question, leave it open and say so instead of guessing.
 
 # Tools
 
@@ -80,4 +83,6 @@ append ship/s4.unknown
 EOF
 ```
 
-Edits: `add`; `replace NAME` or `replace op/s3`; `delete NAME` or `delete op/s3`; `after`, `before op/s3`; `append op/s3.BRANCH`; `set op/s3 OLD => NEW`; `add-field TABLE NAME TYPE = DEFAULT`; `add-value ENUM NAME`; `add-flow TABLE FIELD OLD -> NEW`; `rename OLD NEW` (also `Table.field`), which updates every use. Indent content lines. Afterwards the change is shown as a diff and checked. If it passes it is committed; if a test or rule breaks it is kept as a draft for you to edit further (`./ifl discard` drops it). Changing or removing an existing invariant needs `--change-contracts`.
+Edits: `add`; `replace NAME` or `replace op/s3`; `delete NAME` or `delete op/s3`; `after`, `before op/s3`; `append op/s3.BRANCH`; `set op/s3 OLD => NEW`; `add-field TABLE NAME TYPE = DEFAULT`; `add-value ENUM NAME`; `add-flow TABLE FIELD OLD -> NEW`; `rename OLD NEW` (also `Table.field`), which updates every use; `fill HOLE EXPRESSION`; `apply IDIOM(arg: value)`. `intent TEXT` says what the change is for. `keep NAME(x: int) where c: f(x) == old.f(x)` is a promise about this change, tested like a law; `old.f` is `f` as last committed. Indent content lines. Afterwards the change is shown as a diff and checked. If it passes it is committed; if a test or rule breaks it is kept as a draft for you to edit further (`./ifl discard` drops it). Changing or removing an existing invariant or law needs `--change-contracts`.
+
+`./ifl status` says what is done, open, refused and noted: start there if you did not see the work so far. `./ifl note question 'TEXT' --about NAME` records what no check covers (`question`, `assumption`, `decision`); it is marked stale when NAME changes. `./ifl release` refuses while anything is open, broken or untested. `./ifl guide idioms` explains `library.ifl`: changes that you can name and use again.

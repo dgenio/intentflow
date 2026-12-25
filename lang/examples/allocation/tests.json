@@ -1,0 +1,1 @@
+[{"name": "five cents for three", "steps": [{"call": "share_out", "args": {"total": 5, "ids": ["C", "A", "B"]}, "returns": [{"id": "A", "cents": 2}, {"id": "B", "cents": 2}, {"id": "C", "cents": 1}]}]}]

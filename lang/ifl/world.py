@@ -53,6 +53,22 @@ class Violation(BaseException):
         self.name, self.detail = name, detail
 
 
+class Undecided(BaseException):
+    """Execution reached a `?hole`. `known` is what could be used to decide it."""
+
+    def __init__(self, name: str, known: dict[str, Any]) -> None:
+        super().__init__(name)
+        self.name, self.known = name, known
+        self.waiting: list[str] = []  #: what is left to do, innermost first; filled in by the interpreter
+
+    def text(self) -> str:
+        return f"stops at the open decision ?{self.name}" + (f" with {_args(self.known)}" if self.known else "")
+
+
+class Open(str):
+    """A test result that is neither a pass nor a failure: a hole was reached."""
+
+
 @dataclass
 class App:
     #: table -> field -> (type, default); a default of `...` means required
@@ -67,6 +83,8 @@ class App:
     schema: Schema = field(default_factory=lambda: Schema({}, {}))
     #: (table, field) -> allowed (from, to) pairs
     flows: dict[tuple[str, str], frozenset[tuple[str, str]]] = field(default_factory=dict)
+    #: law -> (parameter -> type, does it apply?, does it hold?)
+    laws: dict[str, tuple[dict[str, str], Callable[..., bool], Callable[..., bool]]] = field(default_factory=dict)
     world: type["World"] = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
@@ -101,6 +119,9 @@ class World:
         self.fuel -= 1
         if self.fuel < 0:
             raise Exhausted("did not finish within the step budget")
+
+    def hole(self, name: str, known: dict[str, Any]) -> Any:
+        raise Undecided(name, known)
 
     # -- tables
     def rows(self, table: str) -> tuple[str, ...]:
@@ -165,8 +186,8 @@ def run_call(app: App, state: State, name: str, args: dict[str, Any], env: Any, 
     params, body = app.operations.get(name) or app.functions[name]
     try:
         for key, type_ in params.items():
-            if type_.startswith("ref "):
-                world.exists(type_[4:], args[key])
+            if type_.startswith("ref ") and not (type_.endswith("?") and args[key] is None):
+                world.exists(type_[4:].rstrip("?"), args[key])
         result = body(world, **args)
     except Fail:
         world.rollback()
@@ -225,6 +246,8 @@ def run_scenario(app: App, scenario: dict[str, Any], check: bool = False) -> str
                 got, outcome = exc.code, "failed"
             except Crash:
                 outcome = "crashed"
+            except Undecided as exc:
+                return Open(f"{where}: {exc.text()}")
             except Violation as exc:
                 return f"{where}: violated {exc.name} {exc.detail}".rstrip()
             except Exception as exc:  # noqa: BLE001 - reported, not swallowed
@@ -269,13 +292,18 @@ class Report:
     violation: str | None = None
     detail: str = ""
     trace: list[str] = field(default_factory=list)
+    #: hole -> (calls that stopped there, the first of them)
+    undecided: dict[str, tuple[int, list[str]]] = field(default_factory=dict)
 
     def text(self) -> str:
         if self.violation:
             steps = "\n".join(f"  {i}. {s}" for i, s in enumerate(self.trace, 1))
             return f"VIOLATED {self.violation} {self.detail}".rstrip() + f"\n{steps}"
         note = "" if self.complete else " (stopped at the state limit; deeper traces unchecked)"
-        return f"no violation in {self.states} states, {self.calls} calls{note}"
+        lines = [f"no violation in {self.states} states, {self.calls} calls{note}"]
+        for name, (calls, trace) in self.undecided.items():
+            lines.append(f"  {calls} calls stopped at ?{name} and say nothing about what follows, first: {'; '.join(trace)}")
+        return "\n".join(lines)
 
 
 class _Search:
@@ -394,6 +422,7 @@ def explore(
         args = {k: app.schema.decode(params[k], v) for k, v in step["args"].items()}
         run_call(app, start, step["call"], args, Script(step.get("effects", [])))
         trace0.append(f"{step['call']}({_args(step['args'])})")
+    undecided: dict[str, tuple[int, list[str]]] = {}
     queue = deque([(start, tuple(trace0), bounds.faults, bounds.races, 0)])
     seen = {(freeze(start), bounds.faults, bounds.races)}
     made = 0
@@ -409,13 +438,16 @@ def explore(
                 search.at, search.faults, search.races = 0, faults, races
                 search.nested, search.log = False, []
                 end = ""
-                broken = None
+                broken = open_ = None
                 try:
                     run_call(app, after, op, args, search, bounds.fuel)
                 except Fail as exc:
                     end = f" fails {exc.code}"
                 except Crash:
                     end = " crashes"
+                except Undecided as exc:
+                    open_ = exc
+                    end = f" stops at ?{exc.name}"
                 except Violation as exc:
                     broken = exc
                 except Exception as exc:  # noqa: BLE001
@@ -424,6 +456,12 @@ def explore(
                 line = f"{op}({_args(args)}){inner}{end}"
                 if broken:
                     return Report(len(seen), made, True, broken.name, broken.detail, [*trace, line])
+                if open_:  # what would come next is unknown, so do not go on from here
+                    count, first = undecided.get(open_.name, (0, [*trace, line]))
+                    undecided[open_.name] = (count + 1, first)
+                    if search.advance():
+                        continue
+                    break
                 grown = any(len(rows) > bounds.rows for rows in after["t"].values())
                 key = (freeze(after), search.faults, search.races)
                 if key not in seen and not grown:
@@ -433,7 +471,7 @@ def explore(
                     queue.append((after, (*trace, line), search.faults, search.races, depth + 1))
                 if not search.advance():
                     break
-    return Report(len(seen), made, True)
+    return Report(len(seen), made, True, undecided=undecided)
 
 
 def explore_functions(
@@ -452,7 +490,7 @@ def explore_functions(
             counts[name] += 1
             try:
                 run_call(app, app.empty_state(), name, args, _Search(app, {}, None), 20_000)
-            except Fail:
+            except (Fail, Undecided):
                 pass
             except (Violation, Exception) as exc:  # noqa: BLE001
                 detail = exc.detail if isinstance(exc, Violation) else f"{type(exc).__name__}: {exc}"
