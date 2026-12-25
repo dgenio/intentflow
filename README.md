@@ -19,6 +19,9 @@ value beyond a strong policy + signed-attestation baseline. See
 [`INCUBATION.md`](INCUBATION.md), [`ROADMAP.md`](ROADMAP.md),
 [`CLAIMS.md`](CLAIMS.md), and [`docs/limitations.md`](docs/limitations.md).
 
+A second, separate track asks whether AI agents write and maintain ordinary programs better in a language made for
+them than in Python with equal tools. So far they do not: see [`lang/`](lang/README.md).
+
 ```text
 .iflow source -> parser -> analyzer (IFLOW diagnostics) -> compiler ->
 execution plan (JSON) -> runtime (13-phase machine) -> traced result ->

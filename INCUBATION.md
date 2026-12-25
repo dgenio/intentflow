@@ -10,6 +10,9 @@ A portable action-assurance transaction can bind an agent action, approval, exec
 
 The hypothesis is about **portable assurance artifacts and verification**, not about the `.iflow` language.
 
+This contract covers the assurance track only. The language for AI agents in `lang/` has its own question and gate
+([ADR 0003](docs/adr/0003-ai-native-language-track.md)).
+
 ## Strong baseline
 
 Before adding new IntentFlow-specific semantics, compare against a deliberately strong composition containing, where relevant:

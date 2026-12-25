@@ -34,6 +34,7 @@ nav:
       - Formats: formats.md
       - ADR 0001 — Canonical JSON hashing: adr/0001-canonical-json-hashing.md
       - ADR 0002 — Minimal grammar & deterministic simulator: adr/0002-minimal-grammar-and-deterministic-simulator.md
+      - ADR 0003 — A separate track for an AI-native language: adr/0003-ai-native-language-track.md
       - Trace-scaling investigation: trace-scaling-investigation.md
   - Using it:
       - Embedding: embedding.md
@@ -54,6 +55,7 @@ nav:
       - Labels: labels.md
       - Maintainer setup: maintainer-setup.md
       - Roadmap: roadmap.md
+      - The founding vision: history/founding-vision.md
 
 markdown_extensions:
   - admonition
