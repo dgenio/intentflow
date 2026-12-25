@@ -119,7 +119,7 @@ class LLMJudge:
                 f"(reply began: {text.strip()[:80]!r})",
             )
         return JudgeVerdict(
-            bool(payload.get("passed", False)),
+            payload.get("passed") is True,  # bool("false") would be a pass
             str(payload.get("rationale", "")),
         )
 

@@ -11,8 +11,14 @@ digest of the reported result, so a signature over the root also covers which
 program ran and what the result says. (In trace format 0.1 it covered neither;
 see [`formats.md`](formats.md).)
 
-What a valid signature means: the holder of the key sealed exactly this record.
-It does not mean the record is true. The auditor does not re-run checks, so the
+In a pipeline every stage is sealed separately. The first event of each stage
+records its position and the chain root of the stage before, so the signature of a
+stage also covers the stages before it. A signed stage from another run cannot be
+swapped in.
+
+What a valid signature means: the holder of the key sealed exactly this record. It
+does not say when, so a genuine old record can be shown again as a new one. It also
+does not mean the record is true. The auditor does not re-run checks, so the
 key holder can sign a false record that audits as conformant. If the people you
 want to hold to account also hold the key, a signature adds nothing against them.
 

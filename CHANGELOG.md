@@ -12,26 +12,43 @@ witness or a bug report could not say which code produced it.
 
 ### Breaking
 - **Trace format 0.2.** The first trace event records a digest of the compiled
-  plan and the terminal event a digest of the reported result. Witnesses in
-  format 0.1 are rejected with `P2`; re-run the program. `trace_id` values
-  change. See the migration note in `docs/formats.md`.
+  plan and the terminal event a digest of the reported result. For a pipeline
+  stage the first event also records the pipeline, the stage's position, and the
+  chain root of the stage before. Witnesses in format 0.1 are rejected with `P2`;
+  re-run the program. `trace_id` values change. See the migration note in
+  `docs/formats.md`.
 - **`ask_human` and `block_action` rules trigger when their condition cannot be
   evaluated**: the model omitted the metric or signal, reported a confidence that
   is not a number in `[0, 1]`, or the program names an unknown signal. These rules
   used to be passed over, so some runs that ended `completed` now end
   `needs_human` or `blocked`.
 - **Malformed conditions and checks are errors** (`IFLOW020`). `if amount >
-  order_total block_action` compiled to a signal that never fired, and
+  order_total block_action` compiled to a signal that never fired,
+  `if security_risk is unclear block_action` to plain `security_risk`, and
   `check amount <= order_total` to a judged rule that the simulated judge passed.
-- **Prohibitions are judged.** `fix must not include a rollback` compiled to a
-  check that the output *does* contain "rollback".
+  A condition is now one signal name or one comparison with a number.
+- **Only `<subject> must include [a] rollback [path|plan|procedure|steps]` is
+  machine-checked for "rollback".** Any other wording is judged, so without
+  `--judge` it ends `failed_verification`. `fix must not include a rollback`
+  compiled to a check that the output *does* contain the word. Rules about
+  citing are judged too when they contain a listed negation; see
+  `docs/language-reference.md`.
 - **`require cites_evidence` fails a result that cites only distrusted sources.**
-- **Tool handlers must return text.** Any other return value is a failed tool.
+- **Tool handlers must return text, and not only whitespace.** Any other return
+  value is a failed tool. A tool with nothing to report should say so in words.
+- **An earlier stage's output that is null or empty is missing evidence.** It was
+  handed on as the text `None`, so `if missing_evidence` did not fire.
+- **`optional Goal.field` must name an output that goal declares** if the goal
+  runs earlier in the pipeline.
+- **A judge passes a rule only with JSON `true`.** `"passed": "false"` passed it.
+- **Fields that no hash covers are rejected** in trace events, the seal, a
+  reported failure, and the pipeline level of a result.
 
 ### Added
 - `evaluation/`: one refund scenario built with IntentFlow v0 and in plain
-  Python, with 40 cases fixed in advance. IntentFlow handles 15 of 24 decision
-  cases correctly; 111 lines of plain Python handle all 24.
+  Python, with 40 cases whose expected outcomes are written from its
+  specification. IntentFlow handles 15 of 24 decision cases correctly; 111 lines
+  of plain Python handle all 24.
 
 ### Security
 - An edited result no longer audits as conformant. Hashes and signatures covered
@@ -40,6 +57,9 @@ witness or a bug report could not say which code produced it.
 - A witness no longer audits as conformant against a different program (`P3`),
   with missing, reordered, or altered pipeline stages (`P4`), or with required
   evidence neither collected nor recorded as missing (`E2`).
+- A pipeline stage from another run can no longer be swapped in (`P4`). Stages are
+  sealed one by one, so a stopped payment could be shown as completed with the
+  payment stage of an earlier run, under valid signatures.
 - `audit --require-signed` rejects trace streams, which carry no signature.
 - Still open by design: the auditor takes recorded check results as recorded, so
   whoever can write a chain from scratch, including the key holder of a signed
@@ -48,6 +68,15 @@ witness or a bug report could not say which code produced it.
 ### Fixed
 - A confidence outside `[0, 1]` was clamped, so a model answering `30` counted as
   certain. Booleans, `NaN`, and infinities were accepted as numbers.
+- A reply with unusable `citations`, or a number too large for a float, ends in a
+  normal status. It crashed the run, and the partial result could audit as
+  nonconformant.
+- A backend object that returns Python values which JSON changes or cannot hold
+  (integer keys, tuples, sets) still leaves a witness that audits.
+- Rules can test numeric output fields with digits or capitals in their names,
+  such as `score2` or `riskScore`.
+- A later pipeline stage receives the outputs it asks for with `optional
+  Goal.field`. It got placeholder text or nothing.
 - The model is asked for `security_risk` and `alternatives` when a rule uses
   them. Rules tested these signals, but the prompt never mentioned them.
 - `IFLOW008` also covers a threshold on a metric that is neither `confidence` nor
@@ -55,7 +84,9 @@ witness or a bug report could not say which code produced it.
   `evaluation/`.
 - `audit` reported an honest `--trace-stream` file with several goals or a
   pipeline as broken. Each run's chain is checked separately.
-- A malformed witness gives an error and exit code 2 instead of a traceback.
+- A malformed witness or trace stream gives an error and exit code 2 instead of a
+  traceback, in `audit` and `replay`.
+- `audit` checks the `trace_id` of a pipeline's witness file.
 - `run` says why evidence is missing, warns when a real backend runs without
   `--workspace`, and mentions analyzer warnings.
 - `schemas/result.schema.json` describes failed results and the digests.

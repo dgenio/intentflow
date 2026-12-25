@@ -51,7 +51,7 @@ The plan is plain JSON: normalized objective, evidence by stance, actions by gov
 
 The prompt plan keeps concerns inspectable — `system`, `objective`, `evidence`, `actions_allowed`, `actions_denied`, `verify`, `uncertainty`, `output` — instead of one opaque mega-prompt. This improves reviewability; prompt text itself is not enforcement.
 
-Verification declarations include implemented machine-check forms such as `cites_evidence`, `requires_phrase`, and `threshold_check`, plus `judged` rules. Judged rules require a judge to be evaluated and otherwise appear as skipped. A rule stated as a prohibition ("must not include …") is always judged, because the machine predicates only test presence. Any skipped or unevaluable rule makes verification `incomplete`, which prevents `completed`.
+Verification declarations include implemented machine-check forms such as `cites_evidence`, `requires_phrase`, and `threshold_check`, plus `judged` rules. Judged rules require a judge to be evaluated and otherwise appear as skipped. A rule with a recognized negation ("must not include …") is judged, because the machine predicates only test presence. Any skipped or unevaluable rule makes verification `incomplete`, which prevents `completed`.
 
 Semantic validation runs before plan emission for supported static errors/warnings. Analyzer coverage is intentionally finite; passing validation is not a complete policy/security proof.
 
@@ -79,7 +79,7 @@ The import policy is enforced by repository tests. This is a packaging/supply-ch
 
 ### Composition (`pipeline` blocks)
 
-Goals compose into linear pipelines. A later stage may require `GoalName.field` as evidence; the compiler checks supported declaration relationships, and runtime output can be seeded into later-stage evidence.
+Goals compose into linear pipelines. A later stage may use `GoalName.field` as evidence; the compiler checks supported declaration relationships, and runtime output can be seeded into later-stage evidence.
 
 This is reference workflow composition, not a distributed transaction or formal workflow-correctness guarantee.
 
@@ -97,7 +97,7 @@ It recompiles supported source and checks the invariants implemented in `intentf
 - reported status/check consistency;
 - supported format versions;
 - output-schema consistency;
-- pipeline structure: stages present, in order, and passed on unaltered.
+- pipeline structure: stages present, in order, from one run, and passed on unaltered.
 
 A conformant verdict means those bundled checks accepted the supplied artifacts under their assumptions. Because the auditor and runtime share project formats/design vocabulary, they may share conceptual defects.
 

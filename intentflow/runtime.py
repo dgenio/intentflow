@@ -42,8 +42,10 @@ that every process/host/storage failure can always leave a durable witness.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import operator
+from dataclasses import replace
 from typing import Any, Callable
 
 from intentflow.backends import (
@@ -135,11 +137,22 @@ def calibrate(raw: float, policy: dict[str, Any]) -> float:
 def _is_number(value: Any) -> bool:
     """A finite real number. NaN and infinities are excluded because every
     comparison against NaN is false, so a guard over one would never fire."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an int too large to compare as a float
+        return False
+
+
+def _as_json(parsed: Any) -> dict[str, Any] | None:
+    """The reply as a saved witness would give it back. A custom backend may hand
+    over Python values; hashing those would not match the record once reloaded."""
+    try:
+        parsed = json.loads(json.dumps(parsed))
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def _type_conforms(value: Any, field: dict[str, Any]) -> bool:
@@ -184,6 +197,7 @@ class GoalRuntime:
         trace_sink: Any | None = None,
         pre_phases: list[dict[str, Any]] | None = None,
         diagnostics: list[dict[str, Any]] | None = None,
+        pipeline_stage: dict[str, Any] | None = None,
     ) -> None:
         self.plan = plan
         self.backend = backend or SimulatedCognition()
@@ -206,6 +220,7 @@ class GoalRuntime:
         self.seed_evidence = {item["source"]: item for item in (seed_evidence or [])}
         self._printer = printer
         self.diagnostics = diagnostics or []
+        self.pipeline_stage = pipeline_stage
         self.pre_phases = pre_phases or [
             {"name": name, "status": "completed", "detail": "performed by caller"}
             for name in ("parse", "analyze", "compile")
@@ -255,15 +270,14 @@ class GoalRuntime:
                 pre["name"], Event.PHASE_STARTED, {"title": pre.get("detail", "")}
             )
             self.phases.append(dict(pre))
-        self.trace.record(
-            self.pre_phases[-1]["name"],
-            Event.RUN_STARTED,
-            {
-                "goal": self.plan["goal"],
-                "backend": self.backend.name,
-                "plan_digest": plan_digest(self.plan),
-            },
-        )
+        started: dict[str, Any] = {
+            "goal": self.plan["goal"],
+            "backend": self.backend.name,
+            "plan_digest": plan_digest(self.plan),
+        }
+        if self.pipeline_stage is not None:
+            started["pipeline"] = self.pipeline_stage
+        self.trace.record(self.pre_phases[-1]["name"], Event.RUN_STARTED, started)
         self._say(
             f"IntentFlow run: goal '{self.plan['goal']}' (backend: {self.backend.name})"
         )
@@ -488,6 +502,8 @@ class GoalRuntime:
         }
         if source in self.seed_evidence:
             seeded = self.seed_evidence[source]
+            if not (seeded["summary"] or "").strip():
+                return self._missing(base, "the earlier stage reported no value")
             return _with_digest(
                 {**base, "summary": seeded["summary"], "origin": seeded["origin"]}
             )
@@ -496,25 +512,17 @@ class GoalRuntime:
             if tool is not None:
                 try:
                     content = self.gate.invoke(tool.action, tool.handler, source)
+                    if not content.strip():
+                        return self._missing(base, f"{tool.action!r} returned no text")
                     return _with_digest(
                         {**base, "summary": content, "origin": f"tool:{tool.action}"}
                     )
                 except ActionDenied:
                     return {**base, "summary": None, "origin": "blocked"}
                 except ToolError as exc:
-                    self.trace.record(
-                        "collect_evidence",
-                        Event.TOOL_FAILED,
-                        {"source": source, "error": str(exc)},
-                    )
-                    return {**base, "summary": None, "origin": "missing"}
+                    return self._missing(base, str(exc))
             # Tools are in play but none of them serves this source.
-            self.trace.record(
-                "collect_evidence",
-                Event.TOOL_FAILED,
-                {"source": source, "error": _UNSERVED_SOURCE},
-            )
-            return {**base, "summary": None, "origin": "missing"}
+            return self._missing(base, _UNSERVED_SOURCE)
         return _with_digest(
             {
                 **base,
@@ -522,6 +530,14 @@ class GoalRuntime:
                 "origin": "simulated",
             }
         )
+
+    def _missing(self, base: dict[str, Any], error: str) -> dict[str, Any]:
+        self.trace.record(
+            "collect_evidence",
+            Event.TOOL_FAILED,
+            {"source": base["source"], "error": error},
+        )
+        return {**base, "summary": None, "origin": "missing"}
 
     def _build_messages(self) -> None:
         self._phase("build_messages", "assemble the staged prompt plan")
@@ -552,6 +568,7 @@ class GoalRuntime:
             self.trace.record("call_backend", Event.BACKEND_FAILED, {"error": str(exc)})
             self._phase_done("call_backend", "failed", str(exc))
             return False
+        self.response = replace(self.response, parsed=_as_json(self.response.parsed))
         self.trace.record(
             "call_backend",
             Event.BACKEND_RESPONDED,
@@ -582,14 +599,21 @@ class GoalRuntime:
             self._say("  could not parse the backend reply as JSON")
             self._phase_done("parse_output", "failed", self._backend_error)
             return False
+        # Undeclared fields go first: if anything below raises, the partial result
+        # must already conform to the output contract.
         raw_output = payload.get("output")
-        self.outputs = dict(raw_output) if isinstance(raw_output, dict) else {}
+        raw_output = raw_output if isinstance(raw_output, dict) else {}
+        declared = {f["name"] for f in self.plan["output_schema"]["fields"]}
+        self.outputs = {k: v for k, v in raw_output.items() if k in declared}
+        extras = [k for k in raw_output if k not in declared]
+        if extras:
+            self.trace.record("parse_output", Event.EXTRA_FIELDS_DROPPED, {"fields": extras})
 
         # Citations: drop ids that point at evidence never collected. The
         # trace keeps the dropped ones; the result stays conformant.
         valid_ids = {item["id"] for item in self.evidence}
         raw_citations = payload.get("citations") or []
-        if isinstance(raw_citations, str):
+        if not isinstance(raw_citations, (list, tuple)):
             raw_citations = [raw_citations]
         cited = [str(c) for c in raw_citations]
         self.citations = [c for c in cited if c in valid_ids]
@@ -606,7 +630,7 @@ class GoalRuntime:
         reported = payload.get("confidence")
         try:
             raw_conf = None if isinstance(reported, bool) else float(reported)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raw_conf = None
         if raw_conf is not None and not 0.0 <= raw_conf <= 1.0:
             raw_conf = None
@@ -617,14 +641,8 @@ class GoalRuntime:
                 f"  confidence: raw={self.raw_confidence:.2f} "
                 f"calibrated={self.confidence:.2f}"
             )
-        declared = {f["name"] for f in self.plan["output_schema"]["fields"]}
         if "confidence" in declared and self.confidence is not None:
             self.outputs["confidence"] = self.confidence
-        extras = [k for k in self.outputs if k not in declared]
-        for key in extras:
-            del self.outputs[key]
-        if extras:
-            self.trace.record("parse_output", Event.EXTRA_FIELDS_DROPPED, {"fields": extras})
         self.trace.record(
             "parse_output",
             Event.OUTPUT_PARSED,
@@ -1218,9 +1236,10 @@ def run_pipeline(
     """Run a compiled pipeline: stages execute in order, and each stage's
     structured outputs become addressable evidence (``Goal.field``) for
     later stages. Each stage keeps its own trace; the combined trace tags
-    every event with its stage for end-to-end auditing. Execution stops at
-    the first stage that does not complete; the pipeline takes that stage's
-    status."""
+    every event with its stage for end-to-end auditing. Each stage's
+    ``run_started`` records its position and the previous stage's chain root, so
+    a stage from another run cannot be swapped in. Execution stops at the first
+    stage that does not complete; the pipeline takes that stage's status."""
     pipeline = next(
         (p for p in document["pipelines"] if p["name"] == pipeline_name), None
     )
@@ -1232,17 +1251,20 @@ def run_pipeline(
     stage_results: list[dict[str, Any]] = []
     combined_trace: list[dict[str, Any]] = []
     status = "completed"
+    previous_root: str | None = None
 
-    for stage_name in pipeline["stages"]:
+    for index, stage_name in enumerate(pipeline["stages"], start=1):
         plan = plans[stage_name]
         seed: list[dict[str, Any]] = []
-        for source in plan["evidence_policy"]["required"]:
+        policy = plan["evidence_policy"]
+        for source in policy["required"] + policy["optional"]:
             origin_goal, _, field_name = source.partition(".")
             if origin_goal in outputs_by_goal and field_name in outputs_by_goal[origin_goal]:
+                value = outputs_by_goal[origin_goal][field_name]
                 seed.append(
                     {
                         "source": source,
-                        "summary": str(outputs_by_goal[origin_goal][field_name]),
+                        "summary": None if value is None else str(value),
                         "origin": f"pipeline:{origin_goal}",
                     }
                 )
@@ -1262,6 +1284,11 @@ def run_pipeline(
             key_id=key_id,
             signers=signers,
             trace_sink=trace_sink,
+            pipeline_stage={
+                "name": pipeline_name,
+                "stage": index,
+                "previous_root": previous_root,
+            },
         )
         try:
             result = runtime.run()
@@ -1285,6 +1312,7 @@ def run_pipeline(
             status = result["status"]
         if result["status"] != "completed":
             break
+        previous_root = result["trace_chain"]["root"]
 
     return {
         "pipeline": pipeline_name,

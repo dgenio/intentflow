@@ -67,7 +67,7 @@ The current check vocabulary includes selected properties such as:
 | O1 | output/schema consistency |
 | P1/P2 | goal/stage and supported-format-version checks |
 | P3 | the trace ran under this program, not another one |
-| P4 | a pipeline result has the declared stages, in order, with unaltered stage outputs |
+| P4 | a pipeline result has the declared stages, in order, from one run, with unaltered stage outputs |
 
 The authoritative list is the module documentation/implementation in `intentflow/auditor.py`.
 

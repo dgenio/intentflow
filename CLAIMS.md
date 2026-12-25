@@ -53,7 +53,8 @@ When a declared verification rule fails, or is skipped or cannot be evaluated, t
 **Assumptions / exclusions**
 
 - `needs_human` outranks `failed_verification` and exits 0, so a run can escalate and also have failed a check. Read `verification.status`, not only the run status or exit code;
-- "evaluated" is not "correct". The predicate `requires_phrase` checks only that the word "rollback" appears in the output, so "no rollback is possible" passes it.
+- "evaluated" is not "correct". The predicate `requires_phrase` checks only that the word "rollback" appears in the output, so "no rollback is possible" passes it;
+- free text about citing evidence is recognized by its words. A prohibition in a wording the compiler does not know, such as "skip citations", is read as a requirement. `require cites_evidence` is exact.
 
 Issue #160 reported that skipped mandatory rules once counted as success. It is closed.
 
@@ -61,7 +62,9 @@ Issue #160 reported that skipped mandatory rules once counted as success. It is 
 
 **Statement**
 
-An `uncertainty:` rule whose action is `ask_human` or `block_action` triggers when its condition cannot be evaluated: the model omitted the metric or signal, reported a confidence outside `[0, 1]` or not a number, or the program names a signal the runtime does not know or a metric that is not a declared number. A condition or `check` that is not a comparison the language supports is a compile error.
+An `uncertainty:` rule whose action is `ask_human` or `block_action` triggers when its condition cannot be evaluated: the model omitted the metric or signal, reported a confidence outside `[0, 1]` or not a number, or the program names a signal the runtime does not know or a metric that is not a declared number. A condition that is neither one signal name nor a supported comparison, and a `check` that is not a supported comparison, are compile errors.
+
+`missing_evidence` holds when a required source was blocked, failed, returned no text, or is an earlier stage's output without a value.
 
 **Evidence**
 
@@ -93,7 +96,7 @@ A triggered v0 `ask_human` uncertainty action records an escalation and resolves
 
 **Statement**
 
-The first trace event records a digest of the compiled goal plan, and the terminal event records a digest of the reported result. The bundled auditor detects an edited trace, an edited result, and a result audited against a different program, as long as the editor did not recompute the chain. With a configured signature and `--require-signed`, recomputing the chain also requires the key.
+The first trace event records a digest of the compiled goal plan, and the terminal event records a digest of the reported result. In a pipeline, the first event of each stage also records its position and the chain root of the stage before. The bundled auditor detects an edited trace, an edited result, a result audited against a different program, and a pipeline stage taken from another run, as long as the editor did not recompute the chain. With a configured signature and `--require-signed`, recomputing the chain also requires the key.
 
 **Evidence**
 
@@ -104,6 +107,8 @@ The first trace event records a digest of the compiled goal plan, and the termin
 
 - witnesses in trace format 0.1 did not carry these digests. In them the outputs, status, and evidence could be edited next to a valid signature. The auditor now rejects that format (`P2`);
 - the fields of the witness file around the result (timestamp, source path, version, backend) are not covered. `audit` checks only that its `status` and `trace_id` match the result;
+- nothing covered says when a run happened. A complete, genuine record of an earlier run can be presented again as a new one;
+- some diagnostic notes inside the result are not covered. `docs/formats.md` lists them;
 - an unsigned hash chain is an integrity structure, not proof of who produced it;
 - **whoever can write a chain from scratch can write a consistent false record.** For an unsigned record that is anyone. For a signed one it is the key holder, normally the operator of the runtime being audited;
 - signatures authenticate bytes/key identity, not the truth of external evidence or correctness of the agent's reasoning.
@@ -150,7 +155,7 @@ With `require cites_evidence`, a result whose only citations are distrusted sour
 
 ### Judged verification
 
-Judged rules use a model judge when configured. A judge result is a separate trust tier and is not a machine proof. Without a judge the rule is recorded as skipped and the run cannot complete. The simulated judge, used by default with the simulated backend, always passes, so a simulated run says nothing about judged rules.
+Judged rules use a model judge when configured. Only a JSON `true` from the judge passes a rule. A judge result is a separate trust tier and is not a machine proof. Without a judge the rule is recorded as skipped and the run cannot complete. The simulated judge, used by default with the simulated backend, always passes, so a simulated run says nothing about judged rules.
 
 ### Confidence calibration
 
