@@ -90,7 +90,7 @@ Declares what the run must gather before reasoning. Statement forms — one per
 
 | Stance | Form | Meaning |
 |--------|------|---------|
-| require | `require <source>` | must be collected; a blocked/missing required source raises the `missing_evidence` signal |
+| require | `require <source>` | must be collected; a blocked, missing, or empty required source raises the `missing_evidence` signal |
 | optional | `optional <source>` | collected if available; absence is not an error |
 | prefer | `prefer <source>` | a soft preference, shown to the model in the prompt; nothing checks it |
 | distrust | `distrust <source>` | may inform but must not be the *sole* support for a conclusion; `require cites_evidence` fails a result that cites only distrusted sources |
@@ -141,18 +141,24 @@ and passed. Two tiers:
   - `require cites_evidence` — the result cites at least one collected evidence
     item, and not only distrusted ones. Citations of evidence that was never
     collected are dropped and recorded. Free text about citing evidence is
-    lowered to the same check.
+    lowered to the same check unless it contains a negation listed below. Write
+    `require cites_evidence` where it matters: the compiler matches words, and an
+    unlisted wording such as "skip citations" is read as a requirement.
   - `check <metric> <op> <number>` — e.g. `check confidence >= 0.7`; `<op>` is
     one of `< <= > >= ==` and the number is not negative. `<metric>` is
-    `confidence` or a numeric output field (`IFLOW007` if it is not declared).
+    `confidence` or a numeric output field, spelled as declared (`IFLOW007` if it
+    is not declared).
     Anything else after `check` is an error (`IFLOW020`).
-  - a rule containing the word `rollback`, e.g. `proposed fix must include
-    rollback path` (the `requires_phrase` predicate). It passes if the output
-    contains the word "rollback", whatever is said about it. No other phrase is
-    machine-checked: `must include a summary` is a judged rule.
+  - `<subject> must include [a] rollback [path|plan|procedure|steps]`, e.g.
+    `proposed fix must include rollback path` (the `requires_phrase` predicate).
+    It passes if the output contains the word "rollback", whatever is said about
+    it. No other phrase and no other wording is machine-checked: `must include a
+    summary` and `a rollback path is required` are judged rules.
 - **Judged** (delegated to an LLM judge tier when `--judge` is set): every other
-  rule, including any prohibition (`must not`, `no`, `never`, `without`,
-  `avoid`, `cannot`), because the machine predicates test presence only. Flagged
+  rule. That includes any rule with a negation (`not`, `no`, `none`, `nothing`,
+  `never`, `without`, `cannot`, a contraction such as `mustn't`, `free of`, or a
+  form of `avoid`, `exclude`, `omit`, `forbid`, `prohibit`, `refuse`), because the
+  machine predicates test presence only. Flagged
   `IFLOW021` (info: judged, not machine-checkable). Without a judge the rule is
   skipped and the run ends `failed_verification`.
 
@@ -170,9 +176,9 @@ Control flow for doubt. Form: `if <condition> <action>`.
 
 - Conditions: `<metric> <op> <n>` (a threshold on `confidence` or a numeric
   output field, `<n>` not negative) or one symbolic signal —
-  `missing_evidence`, `security_risk`, `competing_hypotheses`. There are no
-  compound conditions; anything else with a comparison or `and`/`or`/`not` is an
-  error (`IFLOW020`).
+  `missing_evidence`, `security_risk`, `competing_hypotheses`. Anything longer is
+  an error (`IFLOW020`): there are no compound conditions, and extra words such as
+  `if security_risk is unclear` are not ignored.
 - Actions: `ask_human` ends the run `needs_human` and `block_action` ends it
   `blocked`. Any other action, including `run_discriminating_test` or an
   allowed/approval-gated action name, is recorded and has no effect.
@@ -215,8 +221,8 @@ output:
 - **Uncertainty actions**: `ask_human`, `run_discriminating_test`,
   `block_action`, or a governed action name.
 - **Machine verification predicates**: `cites_evidence`, `check <metric> <op>
-  <n>`, and presence of the word `rollback`. Everything else in `verify:` is a
-  judged rule.
+  <n>`, and `<subject> must include [a] rollback [path|plan|procedure|steps]`.
+  Everything else in `verify:` is a judged rule.
 
 ## Diagnostics
 

@@ -62,13 +62,16 @@ PLAN_FORMAT_VERSION = "0.2"
 EXECUTION_PHASES: tuple[str, ...] = CANONICAL_PHASES
 
 _THRESHOLD_RE = re.compile(
-    r"^if\s+([a-z_]+)\s*(<=|>=|<|>|==)\s*([0-9]*\.?[0-9]+)\s+([a-z_]\w*)$"
+    r"^if\s+([A-Za-z_][A-Za-z0-9_]*)\s*(<=|>=|<|>|==)\s*([0-9]*\.?[0-9]+)"
+    r"\s+([a-z_]\w*)$"
 )
 _SYMBOLIC_RE = re.compile(r"^if\s+(.+?)\s+([a-z_]\w*)$")
 _MAX_TOKENS_RE = re.compile(r"^max_tokens\s+(\d+)$")
 #: ``check <metric> <op> <number>`` — a machine-checkable verification rule
 #: evaluated by the runtime against structured state (e.g. confidence).
-_CHECK_RE = re.compile(r"^check\s+([a-z_]+)\s*(<=|>=|<|>|==)\s*([0-9]*\.?[0-9]+)$")
+_CHECK_RE = re.compile(
+    r"^check\s+([a-z_][a-z0-9_]*)\s*(<=|>=|<|>|==)\s*([0-9]*\.?[0-9]+)$", re.IGNORECASE
+)
 #: ``require <named_check>`` — a named verification requirement.
 _REQUIRE_RE = re.compile(r"^require\s+([a-z_][a-z0-9_]*)$")
 #: Typed output field: ``name: type`` (type may be ``list[string]`` etc.).
@@ -80,9 +83,19 @@ _BARE_OUTPUT_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)$")
 _CITE_RE = re.compile(r"\bcit(?:e|es|ed|ing|ation|ations)\b")
 #: Rules that forbid something. A phrase or citation check can only confirm
 #: presence, so it would pass exactly when such a rule is violated.
-_NEGATED_RE = re.compile(r"\b(?:not|no|never|without|avoid|cannot|don't)\b")
-#: Signs that a condition was meant as a comparison, not a signal name.
-_COMPARISON_RE = re.compile(r"[<>=!%]|\b(?:and|or|not)\b")
+_NEGATED_RE = re.compile(
+    r"\b(?:not|no|none|nothing|never|without|cannot|\w+n['\u2019]t|free of"
+    r"|(?:avoid|exclud|omit|forbid|prohibit|refus)\w*)\b"
+)
+#: The one phrase rule that is machine-checked. The whole rule must have this
+#: form: a list of negations is never complete, so any other wording is judged.
+_ROLLBACK_RE = re.compile(
+    r"^(?:[\w'-]+\s+)*must\s+include\s+(?:(?:a|the)\s+)?rollback"
+    r"(?:\s+(?:path|plan|procedure|steps?))?$"
+)
+#: A symbolic condition is one name. Anything longer states something the
+#: runtime would not evaluate.
+_SIGNAL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 #: ``key value`` metadata statement in a ``meta:`` section.
 _META_RE = re.compile(r"^([a-z_]+)\s+(.+)$")
 
@@ -188,6 +201,11 @@ def extract_actions(goal: Goal, source_name: str = "<string>") -> list[ActionRul
     return rules
 
 
+def _metric_name(written: str) -> str:
+    """``confidence`` in any case; output field names keep the case they have."""
+    return "confidence" if written.lower() == "confidence" else written
+
+
 def classify_verification(description: str) -> dict[str, Any]:
     """Map a verification rule to a typed, executable check.
 
@@ -197,12 +215,12 @@ def classify_verification(description: str) -> dict[str, Any]:
     very different trust properties.
     """
     text = description.lower().strip()
-    check_match = _CHECK_RE.match(text)
+    check_match = _CHECK_RE.match(description.strip())
     if check_match:
         metric, op, value = check_match.groups()
         return {
             "kind": "threshold_check",
-            "metric": metric,
+            "metric": _metric_name(metric),
             "op": op,
             "value": float(value),
             "mode": "machine",
@@ -217,7 +235,7 @@ def classify_verification(description: str) -> dict[str, Any]:
         if name in MACHINE_REQUIRE_CHECKS:
             return {"kind": name, "mode": "machine"}
         return {"kind": "judged", "name": name, "mode": "judged"}
-    if "rollback" in text:
+    if _ROLLBACK_RE.match(text):
         return {"kind": "requires_phrase", "arg": "rollback", "mode": "machine"}
     return {"kind": "judged", "mode": "judged"}
 
@@ -240,6 +258,7 @@ def extract_uncertainty(goal: Goal, source_name: str = "<string>") -> list[Uncer
         match = _THRESHOLD_RE.match(stmt.text)
         if match:
             metric, op, value, action = match.groups()
+            metric = _metric_name(metric)
             condition = UncertaintyCondition(
                 kind="threshold",
                 text=f"{metric} {op} {value}",
@@ -258,17 +277,16 @@ def extract_uncertainty(goal: Goal, source_name: str = "<string>") -> list[Uncer
                 )
             condition_text, action = match.groups()
             condition_text = condition_text.strip()
-            if _COMPARISON_RE.search(condition_text):
+            if not _SIGNAL_RE.match(condition_text):
                 raise CompileError(
-                    f"unsupported condition {condition_text!r}; a comparison must "
-                    "be exactly '<metric> <op> <non-negative number>' (no field-to-"
-                    "field comparison, 'and'/'or', sign, or unit)",
+                    f"unsupported condition {condition_text!r}; expected one signal "
+                    "name or '<metric> <op> <non-negative number>' (no field-to-"
+                    "field comparison, 'and'/'or'/'not', sign, or unit)",
                     stmt.line,
                     source_name,
                 )
-            signal = condition_text.split()[0]
             condition = UncertaintyCondition(
-                kind="signal", text=condition_text, signal=signal
+                kind="signal", text=condition_text, signal=condition_text
             )
         rules.append(
             UncertaintyRule(
@@ -665,9 +683,10 @@ def plan_hash(document: dict[str, Any]) -> str:
 
 
 def _check_pipeline(pipeline, program: Program, source_name: str) -> None:
-    """Statically verify a pipeline's evidence chain: every dotted evidence
-    source ``GoalName.field`` must be produced by an *earlier* stage's
-    declared outputs."""
+    """Statically verify a pipeline's evidence chain: every required evidence
+    source ``GoalName.field`` must be produced by an *earlier* stage's declared
+    outputs. An optional one may name a goal that did not run, but not a field
+    that an earlier stage does not declare."""
     produced: dict[str, set[str]] = {}
     for stage in pipeline.stages:
         goal = program.goal(stage.goal_name)
@@ -679,10 +698,14 @@ def _check_pipeline(pipeline, program: Program, source_name: str) -> None:
                 source_name,
             )
         for req in extract_evidence(goal, source_name):
-            if req.stance != "require" or "." not in req.source:
+            if req.stance not in ("require", "optional") or "." not in req.source:
                 continue
             origin, _, field_name = req.source.partition(".")
-            if origin not in produced and program.goal(origin) is not None:
+            if (
+                req.stance == "require"
+                and origin not in produced
+                and program.goal(origin) is not None
+            ):
                 raise CompileError(
                     f"stage {stage.goal_name!r} requires {req.source!r} but goal "
                     f"{origin!r} does not run before it in pipeline "
@@ -692,7 +715,7 @@ def _check_pipeline(pipeline, program: Program, source_name: str) -> None:
                 )
             if origin in produced and field_name not in produced[origin]:
                 raise CompileError(
-                    f"stage {stage.goal_name!r} requires {req.source!r} but goal "
+                    f"stage {stage.goal_name!r} uses {req.source!r} but goal "
                     f"{origin!r} does not declare output {field_name!r}",
                     req.line,
                     source_name,

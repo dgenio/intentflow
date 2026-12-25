@@ -159,8 +159,8 @@ evidence:
 Stances:
 
 * `require X` — must be collected before reasoning; if it cannot be
-  collected (the gate blocks the tool, or the tool fails), the
-  `missing_evidence` signal is raised.
+  collected (the gate blocks the tool, or the tool fails or returns no text),
+  the `missing_evidence` signal is raised.
 * `optional X` — used when available; its absence raises nothing.
 * `prefer X` — a soft preference, surfaced in the prompt plan.
 * `distrust X` — may be read but must never be the sole support for a
@@ -169,7 +169,8 @@ Stances:
 
 A goal with no `require` lines gets IFLOW014 (warning); exactly one gets
 IFLOW009 (warning). In pipelines, `require GoalName.field` consumes an
-earlier stage's output (statically checked).
+earlier stage's output (statically checked). `optional GoalName.field` does too,
+if that goal ran before. An output that is null or empty counts as not collected.
 
 ### 3.5 `model:`
 
@@ -229,11 +230,12 @@ Three statement forms:
   other name is **judged**: evaluated by an LLM judge when one is
   configured (`--judge`), otherwise recorded as *skipped* (IFLOW021, info).
   A skipped rule leaves verification incomplete, so the run cannot complete.
-* Free text — classified by the compiler: text containing a citation verb
-  becomes `cites_evidence`; text containing "rollback" becomes a machine
-  `requires_phrase` check that passes when the output contains that word;
-  everything else is judged. A negated rule ("must not include a rollback") is
-  always judged, because the machine predicates test presence only.
+* Free text — classified by the compiler: `<subject> must include [a] rollback
+  [path|plan|procedure|steps]` becomes a machine `requires_phrase` check that
+  passes when the output contains the word "rollback"; text containing a citation
+  verb and no negation becomes `cites_evidence`; everything else is judged. The
+  recognized negations are listed in the
+  [language reference](language-reference.md#verify).
 
 The runtime always prepends an implicit machine check `V0`: *the output
 conforms to the declared schema*. A failed or unevaluated check makes the run
@@ -254,7 +256,8 @@ Two condition forms:
 * `if <metric> <op> <number> <action>` — threshold on the transformed
   confidence (or a numeric output field). `<number>` is not negative. Compound
   conditions and comparisons between fields are errors (IFLOW020).
-* `if <signal> <action>` — a symbolic signal. Known signals:
+* `if <signal> <action>` — one symbolic signal, without further words
+  (IFLOW020). Known signals:
   * `missing_evidence` — a required evidence source could not be collected;
   * `security_risk` — the compiled risk profile is `high`, or the backend
     flagged `"security_risk": true`;
@@ -324,7 +327,9 @@ pipeline IncidentResponse {
 ```
 
 Stages run in order. A later stage may `require GoalName.field`; the
-compiler statically verifies the field is produced by an earlier stage.
+compiler statically verifies the field is produced by an earlier stage. With
+`optional GoalName.field` the goal need not have run, but if it did, it must
+declare the field.
 Execution stops at the first stage that does not end `completed`, and the
 pipeline takes that stage's status.
 
