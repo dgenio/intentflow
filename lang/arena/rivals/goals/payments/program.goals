@@ -1,0 +1,130 @@
+enum PaymentStatus { created, capturing, captured, failed, cancelled }
+
+enum TransferStatus { sending, sent, rejected }
+
+table Customer {
+  email: text
+  blocked: bool = false
+}
+
+# A customer's payment for one order.
+table Payment {
+  customer: ref Customer
+  order: text
+  amount: int
+  status: PaymentStatus = created
+  flow status: created -> capturing | cancelled, capturing -> captured | failed
+}
+
+# Money going back to a customer.
+table Refund {
+  payment: ref Payment
+  amount: int
+  reason: text
+  status: TransferStatus = sending
+  flow status: sending -> sent | rejected
+}
+
+# Money going to the shop's own bank account.
+table Payout {
+  amount: int
+  status: TransferStatus = sending
+  flow status: sending -> sent | rejected
+}
+
+# Takes money from the customer. The provider does not deduplicate requests.
+effect charge(payment: ref Payment, amount: int) -> ok | declined
+
+# Returns money to the customer. Not deduplicated either.
+effect repay(refund: ref Refund, amount: int) -> ok | declined
+
+# Sends money to the shop's bank. Not deduplicated either.
+effect transfer(payout: ref Payout, amount: int) -> ok | declined
+
+# Refunded or being refunded.
+fn refunded(payment: ref Payment) -> int =
+  sum(r.amount for r in Refund where r.payment == payment and r.status != rejected)
+
+fn refundable(payment: ref Payment) -> int =
+  if payment.status == captured then payment.amount - refunded(payment) else 0
+
+# What the shop still holds: captured, minus refunds and payouts, sent or under way.
+fn balance() -> int =
+  sum(p.amount for p in Payment where p.status == captured) -
+  sum(refunded(p) for p in Payment) -
+  sum(o.amount for o in Payout where o.status != rejected)
+
+# What a customer has spent: captured payments minus refunds.
+fn spent(customer: ref Customer) -> int =
+  sum(p.amount - refunded(p) for p in Payment where p.customer == customer and p.status == captured)
+
+operation register(email: text) -> ref Customer {
+  refuse bad_email when not contains(email, "@")
+  refuse email_taken when any(c in Customer where c.email == email)
+  after: result.email == email
+}
+
+operation block(customer: ref Customer) {
+  after: customer.blocked
+}
+
+# Starts a payment. Asking again for the same order returns the same payment.
+operation create_payment(customer: ref Customer, order: text, amount: int) -> ref Payment {
+  refuse bad_amount when amount <= 0
+  refuse order_conflict when any(p in Payment where p.order == order and (p.customer != customer or p.amount != amount))
+  refuse customer_blocked when customer.blocked and not any(p in Payment where p.order == order)
+  after: result.customer == customer and result.order == order and result.amount == amount
+}
+
+operation cancel(payment: ref Payment) {
+  refuse bad_status when payment.status != created
+  after: payment.status == cancelled
+}
+
+operation capture(payment: ref Payment) {
+  refuse bad_status when payment.status != created
+  refuse customer_blocked when payment.customer.blocked
+  perform charge(payment: payment, amount: payment.amount)
+  after ok: payment.status == captured
+  after declined: payment.status == failed
+}
+
+operation refund(payment: ref Payment, amount: int, reason: text) -> ref Refund {
+  refuse bad_amount when amount <= 0
+  refuse too_much when amount > refundable(payment)
+  refuse low_balance when amount > balance()
+  perform repay(refund: result, amount: amount)
+  after: result.payment == payment and result.amount == amount and result.reason == reason
+  after ok: result.status == sent
+  after declined: result.status == rejected
+}
+
+operation pay_out(amount: int) -> ref Payout {
+  refuse bad_amount when amount <= 0
+  refuse too_much when amount > balance()
+  perform transfer(payout: result, amount: amount)
+  after: result.amount == amount
+  after ok: result.status == sent
+  after declined: result.status == rejected
+}
+
+# Settles what was interrupted. The invariants decide which way each one goes.
+operation reconcile() {
+  after: not any(p in Payment where p.status == capturing)
+  after: not any(r in Refund where r.status == sending)
+  after: not any(o in Payout where o.status == sending)
+}
+
+invariant charged_at_most_once: all p in Payment: count(c in charge where c.payment == p) <= 1
+
+invariant charged_the_right_amount: all c in charge: c.amount == c.payment.amount
+
+invariant captured_means_charged: all p in Payment where p.status == captured: any(c in charge where c.payment == p)
+
+invariant failed_means_not_charged: all p in Payment where p.status in [failed, cancelled]: not any(c in charge where c.payment == p)
+
+invariant one_payment_per_order: all p in Payment: count(q in Payment where q.order == p.order) == 1
+
+invariant refunds_within_payment: all p in Payment: sum(c.amount for c in repay where c.refund.payment == p) <= p.amount
+
+invariant never_pays_out_more_than_it_took: sum(c.amount for c in transfer) + sum(c.amount for c in repay) <= sum(c.amount for c in charge)
