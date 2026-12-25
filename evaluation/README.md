@@ -2,7 +2,9 @@
 
 One small, realistic scenario built twice: once with IntentFlow v0, once in
 plain Python without it. Both face the same 40 cases, whose expected outcomes
-were written by hand from [SPEC.md](SPEC.md) before either version was run.
+were written from [SPEC.md](SPEC.md), not generated from either version. The
+cases, both versions, and the results arrived in one commit, so the history cannot
+show which came first.
 
 It is meant to let you disagree with us. IntentFlow loses most of the contested
 cases; [RESULTS.md](RESULTS.md) starts with those.

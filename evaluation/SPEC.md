@@ -46,5 +46,4 @@ trusted. All amounts are whole units.
   run` means the run stops without paying, `silent` means wrong money moves.
 
 `cases.json` holds every case with its expected outcome. The outcomes were
-written from this page by hand before either implementation was run, and are not
-generated from either one.
+written from this page and are not generated from either implementation.
