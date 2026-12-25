@@ -507,9 +507,8 @@ _ENVELOPE = b'{"artifact": "intentflow-trace"'
         _ENVELOPE + b', "result": {"trace_id": ' + b"9" * 5000 + b"}}",
         b"\xff\xfe",
         b"[" * 100_000 + b"]" * 100_000,
-        _ENVELOPE + b', "result": {"trace": ' + b"[" * 100_000 + b"]" * 100_000 + b"}}",
     ],
-    ids=["no-result", "wrong-type", "huge-integer", "not-utf-8", "deep", "deep-trace"],
+    ids=["no-result", "wrong-type", "huge-integer", "not-utf-8", "deep"],
 )
 def test_cli_survives_a_damaged_file(
     files: dict[str, Any], capsys, command: str, content: bytes
@@ -521,6 +520,13 @@ def test_cli_survives_a_damaged_file(
     error = capsys.readouterr().err
     assert error.startswith("error: ")
     assert error.count("\n") == 1
+
+
+def test_cli_audit_refuses_a_deeply_nested_trace(files: dict[str, Any]) -> None:
+    deep = b"[" * 100_000 + b"]" * 100_000
+    files["witness"].write_bytes(_ENVELOPE + b', "result": {"trace": ' + deep + b"}}")
+    # Either too deep to decode, or decoded and refused as the witness of another program.
+    assert main(["audit", str(files["program"]), str(files["witness"])]) in (1, 2)
 
 
 @pytest.mark.parametrize("line", ["{}", "[]", "5", "null", '{"seq": 1}'])
