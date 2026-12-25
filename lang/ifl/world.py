@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from itertools import islice, product
-from typing import Any, Callable, Iterator
+from typing import Any, Callable
 
 from .values import Schema, encode, parse_type
 
@@ -77,10 +77,8 @@ class App:
 
 
 def copy_state(s: State) -> State:
-    return {
-        "t": {t: {i: dict(r) for i, r in rows.items()} for t, rows in s["t"].items()},
-        "l": {e: list(calls) for e, calls in s["l"].items()},
-    }
+    """Rows and applied calls are replaced, never changed, so they are shared."""
+    return {"t": {t: dict(rows) for t, rows in s["t"].items()}, "l": {e: list(c) for e, c in s["l"].items()}}
 
 
 def freeze(s: State) -> tuple:
@@ -130,14 +128,14 @@ class World:
         return id
 
     def write(self, table: str, id: str, name: str, value: Any) -> None:
-        row = self.state["t"][table][id]
-        if name not in row:
+        rows = self.state["t"][table]
+        if name not in rows[id]:
             raise TypeError(f"{table} has no field {name!r}")
-        old = row[name]
+        old = rows[id][name]
         flow = self.app.flows.get((table, name))
         if flow is not None and value != old and (old, value) not in flow:
             raise Violation(f"flow {table}.{name}", f"{id} went from {old} to {value}")
-        row[name] = value
+        rows[id] = {**rows[id], name: value}
 
     # -- effects
     def applied(self, effect: str) -> tuple[dict[str, Any], ...]:
@@ -287,6 +285,7 @@ class _Search:
         self.at = self.faults = self.races = 0
         self.nested = False
         self.log: list[str] = []
+        self.held: set[tuple] = set()  #: states in which every invariant held
 
     def pick(self, n: int) -> int:
         if self.at == len(self.picks):
@@ -302,6 +301,8 @@ class _Search:
         return bool(self.picks)
 
     def observe(self, world: World) -> None:
+        if (state := freeze(world.state)) in self.held:
+            return
         for name, holds in self.checks.items():
             try:
                 ok = holds(world)
@@ -309,6 +310,7 @@ class _Search:
                 raise Violation(name, f"could not be evaluated: {exc!r}") from exc
             if not ok:
                 raise Violation(name)
+        self.held.add(state)
 
     def effect(self, world: World, effect: str, args: dict[str, Any]) -> str:
         options = [(o, o == "ok", False) for o in self.app.effects[effect][1]]
@@ -325,7 +327,7 @@ class _Search:
         if applied:
             world.record(effect, args)
         if self.races and not self.nested and not crash:
-            calls = list(self.calls(world.state))
+            calls = self.calls(world.state)
             choice = self.pick(len(calls) + 1)
             if choice:
                 op, call_args = calls[choice - 1]
@@ -372,14 +374,17 @@ def explore(
     if not ops:
         return Report(0, 0, True)
 
-    def calls(state: State) -> Iterator[tuple[str, dict[str, Any]]]:
-        for op, params in ops.items():
-            combos: list[dict[str, Any]] = [{}]
-            for name, type_ in params.items():
-                values = _domain(app, samples or {}, op, name, type_, state)
-                combos = [{**c, name: v} for c in combos for v in values]
-            for combo in combos:
-                yield op, combo
+    known_calls: dict[tuple, list[tuple[str, dict[str, Any]]]] = {}
+
+    def calls(state: State) -> list[tuple[str, dict[str, Any]]]:
+        """Every call worth trying. It depends only on which rows exist."""
+        key = tuple(map(len, state["t"].values()))
+        if key not in known_calls:
+            found = known_calls[key] = []
+            for op, params in ops.items():
+                domains = [_domain(app, samples or {}, op, name, type_, state) for name, type_ in params.items()]
+                found += [(op, dict(zip(params, values))) for values in product(*domains)]
+        return known_calls[key]
 
     search = _Search(app, checks, calls)
     start = app.empty_state()

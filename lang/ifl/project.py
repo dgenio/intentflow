@@ -68,7 +68,7 @@ def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[s
         tried = ", ".join(f"{n} on {c} inputs" for n, c in counts.items())
         lines.append(f"contracts: {broken.text()}" if broken else f"contracts: hold for {tried}")
         ok &= not broken
-    if app.operations and (app.invariants or app.flows):
+    if app.operations and (app.invariants or (root / "explore.json").exists()):
         report = explore(
             app,
             config.get("seed", []),
