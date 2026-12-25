@@ -255,3 +255,12 @@ operation pay() can Pay { perform Pay(n: 1) { ok { } unknown { } } }
     steps = json.dumps([{"call": name, "args": {}}])
     ok, text = guarded(ask(["-C", str(tmp_path), "run", steps]))
     assert (ok, text.splitlines()[0]) == (False, f"step 1 {name}(): {expected}")
+
+
+def test_a_seed_that_no_longer_fits_is_reported_and_not_a_traceback(tmp_path):
+    source = "table T { n: int }\noperation store(n: int) -> ref T { return insert T { n: n } }\ninvariant small: all t in T: t.n < 9\n"
+    (tmp_path / "program.json").write_text(json.dumps(parse_program(source)))
+    (tmp_path / "explore.json").write_text('{"seed": [{"call": "store", "args": {"n": 1}}]}')
+    ok, text = Project(tmp_path).edit("replace store\n  operation store(request: text, n: int) -> ref T { return insert T { n: n } }\n")
+    assert not ok
+    assert "FAILED seed of explore.json: step 1 store(n=1): there is no store(n)" in text

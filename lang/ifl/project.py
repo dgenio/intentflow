@@ -83,6 +83,9 @@ def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[s
         lines.append(f"contracts: {broken.text()}" if broken else f"contracts: hold for {tried}")
         ok &= not broken
     if app.operations and (app.invariants or (root / "explore.json").exists()):
+        if problem := run_scenario(app, {"steps": config.get("seed", [])}):
+            how = "undecided" if isinstance(problem, Open) else "FAILED"
+            return ok and how != "FAILED", "\n".join([*lines, f"{how} seed of explore.json: {problem}", "exploration: not run"])
         report = explore(
             app,
             config.get("seed", []),
