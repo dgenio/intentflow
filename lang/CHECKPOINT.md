@@ -2,7 +2,7 @@
 
 For whoever continues, person or agent, without having seen how it got here. As of 2026-12-25.
 
-**Finished:** the language, its opponents, and five experiments with agents. See [README.md](README.md). At this commit `python3 -m pytest -q tests arena/rivals` gives
+**Finished:** the language, its opponents, five experiments with agents, and the experiments below the language (`machine/`). See [README.md](README.md). At this commit `python3 -m pytest -q tests arena/rivals` gives
 490 passed, and `python3 -m pytest -q machine` 26 passed (Python 3.13).
 
 **Unfinished:**
@@ -11,7 +11,6 @@ For whoever continues, person or agent, without having seen how it got here. As 
 |---|---|---|
 | `experiments/checks` | protocol and programs are fixed, no agent has run | `C_WORK=/somewhere python3 experiments/checks/evolve.py sets`, then `… prepare RUN` for each agent as PROTOCOL.md says |
 | `experiments/small-models` | size of the task is still being calibrated with seed 900; no counted run | settle PLAN.md, then `python3 experiments/small-models/run_all.py 4000` (needs jax and numpy) |
-| `machine` | search and landscape are done; the repair part is running; RESULTS.md is not written; not reviewed | `python3 -m machine.exp_evolve repair 0 12`, up to `11 12` |
 | Review from outside | a first adversarial review of the semantics and the experiments is running | fix what it finds, before anything here is called stable |
 
 **Do not** tune the language or the checks on the unseen sets of `experiments/checks`, and do not change a protocol after its first run without saying so in it.

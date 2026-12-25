@@ -36,7 +36,8 @@ TASKS = {
     "divide, round up": (2, lambda a, b: -(-a // b), (_any, _small)),
     "to the nearest ten": (1, lambda x: (x + 5) // 10 * 10, (_any,)),
     "sign": (1, lambda x: (x > 0) - (x < 0), (lambda r: r.randint(-5, 5),)),
-    "between": (3, lambda x, a, b: int(a <= x <= b), (lambda r: r.randint(-9, 9), lambda r: r.randint(-9, 0), lambda r: r.randint(0, 9))),
+    "between": (3, lambda x, a, b: int(a <= x <= b),
+                (lambda r: r.randint(-9, 9), lambda r: r.randint(-9, 0), lambda r: r.randint(0, 9))),
     "limit": (2, lambda x, a: min(max(x, 0), a), (_any, _small)),
     "share": (3, lambda c, w, t: c * w // t, (lambda r: r.randint(0, 999), _small, lambda r: r.randint(20, 60))),
     "clear the lowest bit": (1, lambda x: x & (x - 1), (lambda r: r.randint(1, 4000),)),
@@ -239,6 +240,23 @@ def break_(name, params, block, slots, r):
                     pass
 
 
+def genes_changed(bugs=range(5)):
+    """For each sequence or graph: in how many faulty programs exactly one opcode or operand is wrong. A graph whose
+    nodes are numbered differently counts as more than one, so its number is a lower bound."""
+    out = dict.fromkeys(KINDS, 0)
+    for name in P.NAMES:
+        params, block = P.build(name)[1]
+        slots, none = list(ir.slots_of(params, block)), dict.fromkeys(KINDS)
+        right = forms_of(params, block, none)
+        for bug in bugs:
+            wrong = forms_of(params, break_(name, params, block, slots, Random(f"{name}/{bug}")), none, slots)
+            for kind in KINDS:
+                a, b = right[kind, "base"][0].code, wrong[kind, "base"][0].code
+                out[kind] += list(map(len, a)) == list(map(len, b)) and sum(
+                    x != y for u, v in zip(a, b) for x, y in zip(u, v)) == 1
+    return out
+
+
 def repair(part, parts, bugs=range(5), budget=5000):
     """Draw single changes of the broken program until one gives the right result on all shown cases. The search does
     not move: a program that is nearly right is worth keeping as it is. Most draws fail on the first case."""
@@ -324,6 +342,11 @@ SEARCH_PAIRS = [
     ("tree - flow", {"kind": "tree", "variant": "base"}, {"kind": "flow", "variant": "base"}, ("task",)),
     ("found - random compounds", {"variant": "found"}, {"variant": "random"}, ("task", "kind")),
     ("total - strict stack", {"kind": "stack", "variant": "total"}, {"kind": "stack", "variant": "base"}, ("task",))]
+EXPLORATORY_PAIRS = [
+    ("found - base, all four", {"variant": "found"}, {"variant": "base"}, ("task", "kind")),
+    ("random - base, all four", {"variant": "random"}, {"variant": "base"}, ("task", "kind")),
+    ("total - strict, all four", {"variant": "total"}, {"variant": "base"}, ("task", "kind")),
+    ("register - stack", {"kind": "register", "variant": "base"}, {"kind": "stack", "variant": "base"}, ("task",))]
 REPAIR_PAIRS = [(f"{a} - {b}", {"kind": a, "variant": "base"}, {"kind": b, "variant": "base"}, ("program",))
                 for a, b in (("register", "stack"), ("flow", "register"), ("tree", "register"))]
 
@@ -340,22 +363,25 @@ def by(rows, column, value):
 
 
 def report_search(rows):
-    show(f"Search: {len(rows)} runs, budget {BUDGET} evaluations each", ["representation", "variant", "solved on hidden inputs",
-         "right on shown inputs only", "evaluations per run", "operations per evaluation", "microseconds per evaluation"],
+    show(f"Search: {len(rows)} runs, budget {BUDGET} evaluations each",
+         ["representation", "variant", "solved on hidden inputs", "right on shown inputs only", "evaluations per run",
+          "operations per evaluation", "microseconds per evaluation"],
          [[k, v, nested(by(x, "task", lambda y: int(y["solved"]))), sum(y["shown"] and not y["solved"] for y in x),
            round(mean([y["evaluations"] for y in x])), sum(y["operations"] for y in x) / sum(y["evaluations"] for y in x),
            round(1e6 * sum(y["seconds"] for y in x) / sum(y["evaluations"] for y in x))]
           for k in REPS for v in VARIANTS for x in [pick(rows, kind=k, variant=v)]])
     show("Runs solved per task, base operations", ["task", *REPS], [
-        [t, *(f"{sum(y['solved'] for y in x)} of {len(x)}" for k in REPS for x in [pick(rows, task=t, kind=k, variant="base")])]
-        for t in TASKS])
+        [t, *(f"{sum(y['solved'] for y in x)} of {len(x)}" for k in REPS
+              for x in [pick(rows, task=t, kind=k, variant="base")])] for t in TASKS])
     show("Primary comparisons", HEAD, tests(rows, SEARCH_PAIRS))
+    show("Exploratory comparisons (added after the plan)", HEAD, tests(rows, EXPLORATORY_PAIRS))
 
 
 def report_landscape(rows):
     share = lambda x, *keys: nested([[sum(y[k] for k in keys) / 200] for y in x])
-    show("Changes to 36 real programs: shares of 200 changes per program", ["representation", "variant", "change", "refused",
-         "trap or too long", "same outcome", "changed", "different new behaviours in 200"],
+    show("Changes to 36 real programs: shares of 200 changes per program",
+         ["representation", "variant", "change", "refused", "trap or too long", "same outcome", "changed",
+          "different new behaviours in 200"],
          [[k, v, way, share(x, "refused"), share(x, "trap", "limit"), share(x, "same"), share(x, "changed"),
            nested([[y["behaviours"]] for y in x])]
           for way in ("one change", "two changes", "one bit, byte", "one bit, packed") for k in REPS for v in ("base", "found")
@@ -363,21 +389,23 @@ def report_landscape(rows):
 
 
 def report_repair(rows):
-    show(f"Repair by one change: {len(rows)} runs, at most 5000 evaluations", ["representation", "variant", "solved on hidden inputs",
-         "right on shown inputs only", "median evaluations", "milliseconds per evaluation"],
+    show(f"Repair by one change: {len(rows)} runs, at most 5000 evaluations",
+         ["representation", "variant", "solved on hidden inputs", "right on shown inputs only", "median evaluations",
+          "milliseconds per evaluation"],
          [[k, v, nested(by(x, "program", lambda y: int(y["solved"]))), sum(y["shown"] and not y["solved"] for y in x),
            sorted(y["evaluations"] for y in x)[len(x) // 2],
            1e3 * sum(y["seconds"] for y in x) / sum(y["evaluations"] for y in x)]
           for k in REPS for v in ("base", "found") for x in [pick(rows, kind=k, variant=v)] if x])
     show("Repair, comparisons", HEAD, tests(rows, REPAIR_PAIRS))
+    print("\nfaulty programs of 180 in which exactly one opcode or operand is wrong (added after the plan):", genes_changed())
 
 
 def report_sample(rows):
     searched = load("search")
     show(f"Random programs instead of search: {len(rows)} runs, the same budget (added after the plan)",
          ["representation", "random programs", "search", "difference", "p"],
-         [[k, *(nested(by(x, "task", lambda y: int(y["solved"]))) for x in (pick(rows, kind=k), pick(searched, kind=k, variant="base"))),
-           diff, f"{p:.2g}"] for k in REPS
+         [[k, *(nested(by(x, "task", lambda y: int(y["solved"])))
+                for x in (pick(rows, kind=k), pick(searched, kind=k, variant="base"))), diff, f"{p:.2g}"] for k in REPS
           for diff, p in [compare([{**x, "how": "s"} for x in searched] + [{**x, "how": "r"} for x in rows],
                                   {"kind": k, "variant": "base", "how": "s"}, {"kind": k, "how": "r"}, ("task",))]])
 

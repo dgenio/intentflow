@@ -72,8 +72,9 @@ refused that. The translation now resolves constant conditions, and faults that 
 ends, a constant division by zero) are drawn again. As the rules say, the whole of C was run again; the parts that had
 finished were not looked at.
 
-Two additions, both exploratory and marked as such in RESULTS.md:
+Three additions, all exploratory and marked as such in RESULTS.md:
 
 - `sample`: the budget of experiment A spent on independent random programs, base operations, same seeds. A search
   that does not beat this says nothing about evolvability. Added after experiment A had finished.
 - The comparisons of `found` and `random` with `base`, and of register with stack.
+- For experiment C, a count of how many opcodes and operands of the compiled program one fault in the source changes.

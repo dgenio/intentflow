@@ -15,6 +15,13 @@ So far the answer is **no**. Five experiments with coding agents, 272 runs, each
 
 What did help is not notation. Three notations shared one mistake because no check looked for it. [The explorer finds it now](experiments/stuck/RESULTS.md): 7 of 21 wrong programs that agents left, in every notation, with no false alarm on 150 right ones. We wrote that check after seeing such failures.
 
+Below the language, without any language model ([results](machine/RESULTS.md)): the same 36 programs as stack code, register code, dataflow graphs and trees.
+
+- No form is best at everything. Graphs beat registers when a blind search has to find new functions (22% against 15%) and lose when it has to repair real programs (55% against 86%). Trees lead in both.
+- Compounds found automatically make stack code 27% smaller and 28% faster on families of programs they were not found on, and do not help the search at all.
+- Fewer bytes are not fewer tokens: as assembly text the programs cost a language model 1.9 to 4.9 times the tokens of the source.
+- We repeated the small pilot on binary instructions that led to this work. Its numbers come out exactly. Two of its four conclusions do not survive.
+
 The language runs, but it is a research prototype. Do not build on it.
 
 It is separate from IntentFlow v0 and shares no code with it ([ADR 0003](../docs/adr/0003-ai-native-language-track.md)).
@@ -55,7 +62,7 @@ python3 examples/allocation/make.py      # an unfinished program, a refused chan
 | `ifl/` | the language: parser, checker, two execution engines, edits, explorer, command line, MCP server |
 | `examples/` | payments, allocation, word counts, idioms, and an IFL interpreter written in IFL |
 | `arena/` | the same programs in Python with the same explorer, and competing language designs |
-| `machine/` | experiments below the language: virtual machines, encodings, instructions found automatically |
+| `machine/` | experiments below the language: three virtual machines, encodings, instructions found automatically, search and repair |
 | `experiments/` | protocols, tasks, judges, raw results |
 | `docs/` | prior work, and what it says against this project; [what can vary in a language for agents](docs/DESIGN-SPACE.md) |
 | `CHECKPOINT.md` | what is unfinished, and the next command for each part |

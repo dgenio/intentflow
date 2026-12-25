@@ -29,4 +29,5 @@ from one model family:
 | **What is checked** | types, rules, laws, every short sequence of calls, rows that are stuck | The part that finds mistakes. It is the same for every notation |
 | **Incomplete programs** | holes that run | Useful. In Python it takes a function of three lines |
 | **Vocabulary** | idioms: checked changes with a name and a version | Makes the language as cheap as Python, not cheaper |
+| **Machine form** | stack, registers, dataflow graph, tree, with the same operations | Whatever is easy to discover is not what is easy to repair. Trees lead in both ([results](../machine/RESULTS.md)) |
 | **Who writes the steps** | the agent, or a search from goals | The search finds "record before you charge" by itself, but cannot say everything, and settles silently |

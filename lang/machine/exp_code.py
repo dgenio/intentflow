@@ -172,61 +172,62 @@ def execution(all_, random_draws=10):
     return out
 
 
-def _best(f, times=5):
-    """Seconds: the fastest of a few repetitions, as other work shares the machine."""
-    best = 1e9
-    for _ in range(times):
-        t = time.perf_counter()
-        f()
-        best = min(best, time.perf_counter() - t)
-    return best
+def clocks(all_, rounds=9):
+    """Microseconds per run on the held-out programs, in Python and (if installed) inside wasm; and time to decode.
 
-
-def clocks(all_, times=5):
-    """Microseconds per run on the held-out programs, in Python and (if installed) inside wasm; and time to decode."""
+    Every round measures everything once and the fastest round counts, as other work shares the machine."""
     names = [n for n in P.NAMES if P.FAMILY[n] in HELD_OUT]
     found_on = [n for n in P.NAMES if P.FAMILY[n] in FOUND_ON]
-    out, versions = {}, {}
+    jobs, versions, note = [], {}, "ok"         # jobs: (row, column, program, function, runs in one call)
     for kind in KINDS:
-        tables = tables_for(kind, all_, found_on, 3)
         versions[kind] = {"base": {n: all_[n][kind] for n in P.NAMES}}
-        for label, ts in tables.items():
+        for label, ts in tables_for(kind, all_, found_on, 3).items():
             for i, t in enumerate(ts):
                 versions[kind][label + f" {i + 1}" * (len(ts) > 1)] = {n: compress(all_[n][kind], t) for n in P.NAMES}
         for label, ps in versions[kind].items():
-            t = ps[names[0]].table
+            t, row = ps[names[0]].table, f"{kind} | {label}"
             known = {t.id: list(zip(t.kinds, t.bodies))} if t else {}
-            row = out[f"{kind} | {label}"] = {"python": {}, "decode": {}, "decode packed": {}, "wasm interpreter": {}}
             for n in names:
                 data, packed, cases = encode(ps[n]), encode(ps[n], "packed"), P.cases(n)
                 code = alt.Code(data, known)
-                row["python"][n] = _best(lambda: [code.run(*c) for c in cases], times) / len(cases) * 1e6
-                row["decode"][n] = _best(lambda: alt.Code(data, known), times) * 1e6
-                row["decode packed"][n] = _best(lambda: alt.Code(packed, known), times) * 1e6
+                jobs += [(row, "python", n, lambda code=code, cases=cases: [code.run(*c) for c in cases], len(cases)),
+                         (row, "decode", n, lambda data=data, known=known: alt.Code(data, known), 1),
+                         (row, "decode packed", n, lambda packed=packed, known=known: alt.Code(packed, known), 1)]
     try:
-        from . import wasm
-        texts, forms = {}, {}
-        for kind in ("stack", "register"):
-            for n in names:
-                texts[f"{kind}_{n}"] = wasm.direct(all_[n][kind], f"{kind}_{n}")
-            for i, (label, ps) in enumerate(versions[kind].items()):
-                texts[f"i{i}_{kind}"], forms[f"i{i}_{kind}"] = wasm.interpreter(list(ps.values()), f"i{i}_{kind}")
-        module = wasm.Module(texts)
+        jobs += _wasm_jobs(all_, versions, names)
     except ImportError:
-        return out, "wasmtime is not installed: no wasm times"
-    repeat = 3000
+        note = "wasmtime is not installed: no wasm times"
+    out = {}
+    for _ in range(rounds):
+        for row, column, n, run, runs in jobs:
+            began = time.perf_counter()
+            run()
+            took = (time.perf_counter() - began) / runs * 1e6
+            cell = out.setdefault(row, {}).setdefault(column, {})
+            cell[n] = min(took, cell.get(n, took))
+    return out, note
+
+
+def _wasm_jobs(all_, versions, names, repeat=2000):
+    from . import wasm
+    texts, forms, jobs = {}, {}, []
     for kind in ("stack", "register"):
-        row = out[f"{kind} | compiled to wasm"] = {"wasm": {}}
+        for n in names:
+            texts[f"{kind}_{n}"] = wasm.direct(all_[n][kind], f"{kind}_{n}")
+        for i, ps in enumerate(versions[kind].values()):
+            texts[f"i{i}_{kind}"], forms[f"i{i}_{kind}"] = wasm.interpreter(list(ps.values()), f"i{i}_{kind}")
+    module = wasm.Module(texts)
+    for kind in ("stack", "register"):
         for n in names:
             args, mem = P.cases(n)[0]
-            row["wasm"][n] = _best(lambda: module.run(f"{kind}_{n}", args, mem, b"", repeat), times) / repeat * 1e6
-            assert module.run(f"{kind}_{n}", args, mem) == P.oracle(n, args, mem)
-            for i, (label, ps) in enumerate(versions[kind].items()):
-                code = wasm.code_words(ps[n], forms[f"i{i}_{kind}"])
-                assert module.run(f"i{i}_{kind}", args, mem, code) == P.oracle(n, args, mem)
-                out[f"{kind} | {label}"]["wasm interpreter"][n] = _best(
-                    lambda: module.run(f"i{i}_{kind}", args, mem, code, repeat), times) / repeat * 1e6
-    return out, "ok"
+            todo = [(f"{kind} | compiled to wasm", f"{kind}_{n}", b"")]
+            todo += [(f"{kind} | {label}", f"i{i}_{kind}", wasm.code_words(ps[n], forms[f"i{i}_{kind}"]))
+                     for i, (label, ps) in enumerate(versions[kind].items())]
+            for row, function, code in todo:
+                assert module.run(function, args, mem, code) == P.oracle(n, args, mem)
+                jobs.append((row, "wasm interpreter", n, lambda f=function, a=args, m=mem, c=code: module.run(f, a, m, c, repeat),
+                             repeat))
+    return jobs
 
 
 def sweep(all_):
@@ -305,7 +306,7 @@ def report_execution(ex):
           "data accesses", "bytes fetched", "dispatches, relative"], rows)
     flow = ex["flow | base"].values()
     print(f"\nflow, base: {sum(v['operations'] for v in flow) / sum(v['rounds'] for v in flow):.1f} operations per round; "
-          f"at most {max(v['peak_waiting'] for v in flow)} values waiting at once")
+          f"at most {max(v['peak_waiting'] for v in flow):.0f} values waiting at once")
 
 
 def report_clocks(clocks_):
@@ -313,8 +314,8 @@ def report_clocks(clocks_):
     for key, per in times.items():
         base, row = times[f"{key.split(' | ')[0]} | base"], key.split(" | ")
         for k in ("python", "wasm interpreter", "decode", "decode packed"):
-            v = per.get(k) or (per.get("wasm") if k == "wasm interpreter" else None)
-            if not v or v is base[k]:
+            v = per.get(k)
+            if not v or per is base:
                 row.append(f"1 = {mean(list(v.values())):.3g} us" if v else "-")
             else:
                 row.append([round(math.exp(x), 2) for x in interval([math.log(v[n] / base[k][n]) for n in v])])
