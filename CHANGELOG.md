@@ -28,6 +28,11 @@ witness or a bug report could not say which code produced it.
 - **`require cites_evidence` fails a result that cites only distrusted sources.**
 - **Tool handlers must return text.** Any other return value is a failed tool.
 
+### Added
+- `evaluation/`: one refund scenario built with IntentFlow v0 and in plain
+  Python, with 40 cases fixed in advance. IntentFlow handles 15 of 24 decision
+  cases correctly; 111 lines of plain Python handle all 24.
+
 ### Security
 - An edited result no longer audits as conformant. Hashes and signatures covered
   the trace events only, so outputs, status, confidence, evidence, and citations
@@ -45,6 +50,9 @@ witness or a bug report could not say which code produced it.
   certain. Booleans, `NaN`, and infinities were accepted as numbers.
 - The model is asked for `security_risk` and `alternatives` when a rule uses
   them. Rules tested these signals, but the prompt never mentioned them.
+- `IFLOW008` also covers a threshold on a metric that is neither `confidence` nor
+  a declared numeric output, such as a misspelled `confidense`. Found by
+  `evaluation/`.
 - `audit` reported an honest `--trace-stream` file with several goals or a
   pipeline as broken. Each run's chain is checked separately.
 - A malformed witness gives an error and exit code 2 instead of a traceback.

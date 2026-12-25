@@ -389,6 +389,8 @@ Full docs (also published as a [site](docs/index.md) via MkDocs):
 - [Backends](docs/backends.md) — OpenAI / Azure / vLLM / Ollama / Anthropic + cassettes.
 - [Threat model](docs/threat-model.md) & [security policy](SECURITY.md).
 - [Claims and evidence](CLAIMS.md) · [v0 limitations](docs/limitations.md).
+- [Evaluation](evaluation/README.md) — one refund scenario against plain Python: IntentFlow
+  got 15 of 24 decisions right, 111 lines of plain Python got all 24.
 - [Incubation contract](INCUBATION.md) · [v1 baseline experiment](docs/v1-baseline-experiment.md).
 - [API stability](docs/api-stability.md) · [CLI conventions](docs/cli-conventions.md).
 - [Where IntentFlow fits](docs/ecosystem.md) — alongside orchestration, guardrails, policy engines.
