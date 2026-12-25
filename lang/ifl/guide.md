@@ -7,7 +7,9 @@ enum Status { open, closed }                     # variants may hold values:
 enum Shape { circle(r: int), square(side: int) } # circle(3), square(2)
 record Line { sku: text, qty: int }              # Line { sku: "a", qty: 1 }; never changes
 
-table Order {                                    # rows are kept between calls
+table Customer { email: text }                   # rows are kept between calls
+
+table Order {
   customer: ref Customer                         # a reference to a row
   lines: [Line]
   status: Status = open                          # default
