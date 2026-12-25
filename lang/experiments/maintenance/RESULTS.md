@@ -116,3 +116,8 @@ IFL_LANG=/tmp/ifl-5dd2e91/lang python3 lang/experiments/maintenance/bench.py rej
 
 This gives the published verdict for 149 of 150 programs. The other, `p1-ifl-text-order_tasks`, is the one with the loop
 that this commit's compiler drops; without `IFL_LANG`, so with the present version, it passes again.
+
+## Added later: rules that were never enforced
+
+Seven of the eight Python programs for `tickets` declared `FLOWS` in a wrong shape. Our library skipped it without a word, so their agents believed in a protection
+that did not exist. The verdicts do not change, because the hidden judge does not rely on it. See [the scan for stuck rows](../stuck/RESULTS.md).

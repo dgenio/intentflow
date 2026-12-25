@@ -13,7 +13,7 @@ So far the answer is **no**. Five experiments with coding agents, 272 runs, each
 | [Do agents say what a task leaves open?](experiments/unsettled/RESULTS.md) (36 runs) | 21 of 24 times unasked, 24 of 24 if told to in one sentence. A check that points at the choices did no better, and Python needs only a value for "undecided" |
 | [Does another notation do better?](experiments/tournament/RESULTS.md) (60 runs) | No. Four of five are level, 10 or 11 correct of 12, Python among them. Writing only goals is worse, 7 of 12 |
 
-What did help is not notation. Three notations shared one mistake because no check looked for it. [The explorer finds it now](experiments/stuck/RESULTS.md), in all of them.
+What did help is not notation. Three notations shared one mistake because no check looked for it. [The explorer finds it now](experiments/stuck/RESULTS.md): 7 of 21 wrong programs that agents left, in every notation, with no false alarm on 150 right ones. We wrote that check after seeing such failures.
 
 The language runs, but it is a research prototype. Do not build on it.
 

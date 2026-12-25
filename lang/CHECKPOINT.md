@@ -9,8 +9,7 @@ For whoever continues, person or agent, without having seen how it got here. As 
 
 | Part | State | Next command, from `lang/` |
 |---|---|---|
-| `experiments/stuck` | 157 of 218 programs scanned | `python3 experiments/stuck/scan.py 2`, then `python3 experiments/stuck/report.py` and bring RESULTS.md up to date |
-| `experiments/checks` | protocol fixed, no agent has run. `planted-1.jsonl` should reach 60 programs and `planted-2.jsonl` 40 | `python3 experiments/checks/corpus.py planted 1 60 inventory` and `… planted 2 40 other`, then `C_WORK=/somewhere python3 experiments/checks/evolve.py sets` |
+| `experiments/checks` | protocol and programs are fixed, no agent has run | `C_WORK=/somewhere python3 experiments/checks/evolve.py sets`, then `… prepare RUN` for each agent as PROTOCOL.md says |
 | `experiments/small-models` | size of the task is still being calibrated with seed 900; no counted run | settle PLAN.md, then `python3 experiments/small-models/run_all.py 4000` (needs jax and numpy) |
 | `machine` | search and landscape are done; the repair part is running; RESULTS.md is not written; not reviewed | `python3 -m machine.exp_evolve repair 0 12`, up to `11 12` |
 | Review from outside | a first adversarial review of the semantics and the experiments is running | fix what it finds, before anything here is called stable |
