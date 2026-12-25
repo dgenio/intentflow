@@ -1,0 +1,218 @@
+{
+ "stack | 0 | found on": {
+  "used": 0,
+  "table": 2,
+  "byte": 1400,
+  "packed": 804
+ },
+ "stack | 0 | held out": {
+  "used": 0,
+  "table": 2,
+  "byte": 1407,
+  "packed": 800
+ },
+ "stack | 4 | found on": {
+  "used": 4,
+  "table": 21,
+  "byte": 1263,
+  "packed": 757
+ },
+ "stack | 4 | held out": {
+  "used": 4,
+  "table": 21,
+  "byte": 1226,
+  "packed": 720
+ },
+ "stack | 8 | found on": {
+  "used": 8,
+  "table": 42,
+  "byte": 1159,
+  "packed": 696
+ },
+ "stack | 8 | held out": {
+  "used": 8,
+  "table": 42,
+  "byte": 1136,
+  "packed": 668
+ },
+ "stack | 16 | found on": {
+  "used": 16,
+  "table": 85,
+  "byte": 1041,
+  "packed": 692
+ },
+ "stack | 16 | held out": {
+  "used": 16,
+  "table": 85,
+  "byte": 984,
+  "packed": 638
+ },
+ "stack | 32 | found on": {
+  "used": 23,
+  "table": 121,
+  "byte": 988,
+  "packed": 646
+ },
+ "stack | 32 | held out": {
+  "used": 23,
+  "table": 121,
+  "byte": 947,
+  "packed": 608
+ },
+ "stack | 64 | found on": {
+  "used": 23,
+  "table": 121,
+  "byte": 988,
+  "packed": 646
+ },
+ "stack | 64 | held out": {
+  "used": 23,
+  "table": 121,
+  "byte": 947,
+  "packed": 608
+ },
+ "register | 0 | found on": {
+  "used": 0,
+  "table": 2,
+  "byte": 1205,
+  "packed": 706
+ },
+ "register | 0 | held out": {
+  "used": 0,
+  "table": 2,
+  "byte": 1219,
+  "packed": 708
+ },
+ "register | 4 | found on": {
+  "used": 4,
+  "table": 28,
+  "byte": 1156,
+  "packed": 712
+ },
+ "register | 4 | held out": {
+  "used": 4,
+  "table": 28,
+  "byte": 1079,
+  "packed": 654
+ },
+ "register | 8 | found on": {
+  "used": 8,
+  "table": 57,
+  "byte": 1094,
+  "packed": 672
+ },
+ "register | 8 | held out": {
+  "used": 8,
+  "table": 57,
+  "byte": 1043,
+  "packed": 630
+ },
+ "register | 16 | found on": {
+  "used": 12,
+  "table": 85,
+  "byte": 1059,
+  "packed": 687
+ },
+ "register | 16 | held out": {
+  "used": 12,
+  "table": 85,
+  "byte": 1032,
+  "packed": 662
+ },
+ "register | 32 | found on": {
+  "used": 12,
+  "table": 85,
+  "byte": 1059,
+  "packed": 687
+ },
+ "register | 32 | held out": {
+  "used": 12,
+  "table": 85,
+  "byte": 1032,
+  "packed": 662
+ },
+ "register | 64 | found on": {
+  "used": 12,
+  "table": 85,
+  "byte": 1059,
+  "packed": 687
+ },
+ "register | 64 | held out": {
+  "used": 12,
+  "table": 85,
+  "byte": 1032,
+  "packed": 662
+ },
+ "flow | 0 | found on": {
+  "used": 0,
+  "table": 2,
+  "byte": 1955,
+  "packed": 1451
+ },
+ "flow | 0 | held out": {
+  "used": 0,
+  "table": 2,
+  "byte": 2154,
+  "packed": 1655
+ },
+ "flow | 4 | found on": {
+  "used": 4,
+  "table": 31,
+  "byte": 1979,
+  "packed": 1492
+ },
+ "flow | 4 | held out": {
+  "used": 4,
+  "table": 31,
+  "byte": 2155,
+  "packed": 1669
+ },
+ "flow | 8 | found on": {
+  "used": 6,
+  "table": 45,
+  "byte": 1959,
+  "packed": 1478
+ },
+ "flow | 8 | held out": {
+  "used": 6,
+  "table": 45,
+  "byte": 2152,
+  "packed": 1667
+ },
+ "flow | 16 | found on": {
+  "used": 6,
+  "table": 45,
+  "byte": 1959,
+  "packed": 1478
+ },
+ "flow | 16 | held out": {
+  "used": 6,
+  "table": 45,
+  "byte": 2152,
+  "packed": 1667
+ },
+ "flow | 32 | found on": {
+  "used": 6,
+  "table": 45,
+  "byte": 1959,
+  "packed": 1478
+ },
+ "flow | 32 | held out": {
+  "used": 6,
+  "table": 45,
+  "byte": 2152,
+  "packed": 1667
+ },
+ "flow | 64 | found on": {
+  "used": 6,
+  "table": 45,
+  "byte": 1959,
+  "packed": 1478
+ },
+ "flow | 64 | held out": {
+  "used": 6,
+  "table": 45,
+  "byte": 2152,
+  "packed": 1667
+ }
+}

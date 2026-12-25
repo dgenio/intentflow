@@ -1,0 +1,164 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "S.#",
+      ".#E",
+      "..."
+     ]
+    },
+    "returns": 5
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "S#E"
+     ]
+    },
+    "returns": null
+   }
+  ]
+ },
+ {
+  "name": "example 3",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "..E"
+     ]
+    },
+    "fails": "no_start"
+   }
+  ]
+ },
+ {
+  "name": "detour around wall",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "S..",
+      "##.",
+      "E.."
+     ]
+    },
+    "returns": 6
+   }
+  ]
+ },
+ {
+  "name": "blocked off completely",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "S..",
+      "###",
+      "..E"
+     ]
+    },
+    "returns": null
+   }
+  ]
+ },
+ {
+  "name": "ragged rows",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "S.",
+      ".",
+      "..E.."
+     ]
+    },
+    "returns": 4
+   }
+  ]
+ },
+ {
+  "name": "end next to start on one row",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "S.E",
+      "..."
+     ]
+    },
+    "returns": 2
+   }
+  ]
+ },
+ {
+  "name": "no end",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "S.."
+     ]
+    },
+    "returns": null
+   }
+  ]
+ },
+ {
+  "name": "empty grid",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": []
+    },
+    "fails": "no_start"
+   }
+  ]
+ },
+ {
+  "name": "start after end",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "E.S"
+     ]
+    },
+    "returns": 2
+   }
+  ]
+ },
+ {
+  "name": "single column",
+  "steps": [
+   {
+    "call": "route",
+    "args": {
+     "grid": [
+      "S",
+      "E"
+     ]
+    },
+    "returns": 1
+   }
+  ]
+ }
+]

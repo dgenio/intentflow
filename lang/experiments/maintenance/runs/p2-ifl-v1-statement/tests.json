@@ -1,0 +1,41 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "statement",
+    "args": {
+     "source": "2026-01-03 food -1250\n2026-01-04 pay 90000\n2026-01-04 food -300"
+    },
+    "returns": {
+     "totals": [
+      {
+       "category": "food",
+       "amount": -1550
+      },
+      {
+       "category": "pay",
+       "amount": 90000
+      }
+     ],
+     "bad_line": null
+    }
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "statement",
+    "args": {
+     "source": "2026-01-03 food\n"
+    },
+    "returns": {
+     "totals": [],
+     "bad_line": 1
+    }
+   }
+  ]
+ }
+]

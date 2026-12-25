@@ -1,0 +1,50 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "calculate",
+    "args": {
+     "source": "2 + 3 * (4 - 1)"
+    },
+    "returns": 11
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "calculate",
+    "args": {
+     "source": "-7 / 2"
+    },
+    "returns": -4
+   }
+  ]
+ },
+ {
+  "name": "example 3",
+  "steps": [
+   {
+    "call": "calculate",
+    "args": {
+     "source": "2 +"
+    },
+    "fails": "bad_input"
+   }
+  ]
+ },
+ {
+  "name": "example 4",
+  "steps": [
+   {
+    "call": "calculate",
+    "args": {
+     "source": "1 / (2 - 2)"
+    },
+    "fails": "division_by_zero"
+   }
+  ]
+ }
+]

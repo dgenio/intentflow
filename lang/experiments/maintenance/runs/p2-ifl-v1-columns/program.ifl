@@ -1,0 +1,39 @@
+# Lays out a table as text: each column as wide as its longest cell,
+# columns joined with " | ". Number columns pad on the left, others on the right.
+
+fn cell(r: [text], i: int) -> text {
+  return r[i] ?? ""
+}
+
+fn column_cells(rows: [[text]], i: int) -> [text] {
+  return [cell(r, i) for r in rows]
+}
+
+fn spaces(n: int) -> text {
+  return join([" " for k in range(0, n)], "")
+}
+
+fn is_digits(s: text) -> bool {
+  return len(s) > 0 and (all ch in split(s, ""): contains("0123456789", ch))
+}
+
+# A number column has at least one non-empty cell, and every cell is empty or all digits.
+fn is_number_column(cells: [text]) -> bool {
+  let every_ok = all c in cells: c == "" or is_digits(c)
+  return every_ok and any(c in cells where c != "")
+}
+
+fn pad_cell(c: text, width: int, number: bool) -> text {
+  let fill = spaces(width - len(c))
+  if number {
+    return fill + c
+  }
+  return c + fill
+}
+
+fn columns(rows: [[text]]) -> [text] {
+  let ncols = max(len(r) for r in rows) ?? 0
+  let widths = [max(len(c) for c in column_cells(rows, i)) ?? 0 for i in range(0, ncols)]
+  let numbers = [is_number_column(column_cells(rows, i)) for i in range(0, ncols)]
+  return [join([pad_cell(cell(r, i), widths[i] ?? 0, numbers[i] ?? false) for i in range(0, ncols)], " | ") for r in rows]
+}

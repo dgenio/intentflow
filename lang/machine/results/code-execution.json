@@ -1,0 +1,1690 @@
+{
+ "stack | base": {
+  "largest": {
+   "operations": 1046.0,
+   "payload": 266.0,
+   "dispatches": 1046.0,
+   "operand_traffic": 2102.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 1702.0
+  },
+  "count_equal": {
+   "operations": 872.0,
+   "payload": 253.0,
+   "dispatches": 872.0,
+   "operand_traffic": 1704.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 1369.0
+  },
+  "dot": {
+   "operations": 1095.0,
+   "payload": 379.0,
+   "dispatches": 1095.0,
+   "operand_traffic": 2203.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 1681.0
+  },
+  "prefix_sums": {
+   "operations": 938.0,
+   "payload": 258.0,
+   "dispatches": 938.0,
+   "operand_traffic": 1786.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 1494.0
+  },
+  "insertion_sort": {
+   "operations": 7020.0,
+   "payload": 1976.0,
+   "dispatches": 7020.0,
+   "operand_traffic": 12722.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 10987.0
+  },
+  "bubble_sort": {
+   "operations": 4619.0,
+   "payload": 1390.0,
+   "dispatches": 4619.0,
+   "operand_traffic": 8798.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 7245.0
+  },
+  "selection_sort": {
+   "operations": 4599.0,
+   "payload": 1353.0,
+   "dispatches": 4599.0,
+   "operand_traffic": 8476.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 7004.0
+  },
+  "merge_sorted": {
+   "operations": 4596.0,
+   "payload": 1292.0,
+   "dispatches": 4596.0,
+   "operand_traffic": 8642.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 7183.0
+  },
+  "fibonacci": {
+   "operations": 3130.0,
+   "payload": 542.0,
+   "dispatches": 3130.0,
+   "operand_traffic": 6034.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 5338.0
+  },
+  "best_run": {
+   "operations": 1800.0,
+   "payload": 504.0,
+   "dispatches": 1800.0,
+   "operand_traffic": 3792.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 2952.0
+  },
+  "coin_ways": {
+   "operations": 4377.0,
+   "payload": 1862.0,
+   "dispatches": 4377.0,
+   "operand_traffic": 8634.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 6506.0
+  },
+  "longest_rising": {
+   "operations": 7388.0,
+   "payload": 2080.0,
+   "dispatches": 7388.0,
+   "operand_traffic": 13702.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 11428.0
+  },
+  "matrix_multiply": {
+   "operations": 9852.0,
+   "payload": 3596.0,
+   "dispatches": 9852.0,
+   "operand_traffic": 20320.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 15136.0
+  },
+  "transpose": {
+   "operations": 992.0,
+   "payload": 312.0,
+   "dispatches": 992.0,
+   "operand_traffic": 1968.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 1536.0
+  },
+  "cheapest_path": {
+   "operations": 4368.0,
+   "payload": 1264.0,
+   "dispatches": 4368.0,
+   "operand_traffic": 8314.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 7044.0
+  },
+  "neighbours": {
+   "operations": 55612.0,
+   "payload": 14378.0,
+   "dispatches": 55612.0,
+   "operand_traffic": 102562.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 87820.0
+  }
+ },
+ "stack | found, for size": {
+  "largest": {
+   "operations": 1046.0,
+   "payload": 266.0,
+   "dispatches": 464.0,
+   "operand_traffic": 1138.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 1020.0
+  },
+  "count_equal": {
+   "operations": 872.0,
+   "payload": 253.0,
+   "dispatches": 424.0,
+   "operand_traffic": 922.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 807.0
+  },
+  "dot": {
+   "operations": 1095.0,
+   "payload": 379.0,
+   "dispatches": 562.0,
+   "operand_traffic": 1259.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 1026.0
+  },
+  "prefix_sums": {
+   "operations": 938.0,
+   "payload": 258.0,
+   "dispatches": 432.0,
+   "operand_traffic": 990.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 872.0
+  },
+  "insertion_sort": {
+   "operations": 7020.0,
+   "payload": 1976.0,
+   "dispatches": 4511.0,
+   "operand_traffic": 9534.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 7408.0
+  },
+  "bubble_sort": {
+   "operations": 4619.0,
+   "payload": 1390.0,
+   "dispatches": 2564.0,
+   "operand_traffic": 5656.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 4363.0
+  },
+  "selection_sort": {
+   "operations": 4599.0,
+   "payload": 1353.0,
+   "dispatches": 1988.0,
+   "operand_traffic": 3960.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 3858.0
+  },
+  "merge_sorted": {
+   "operations": 4596.0,
+   "payload": 1292.0,
+   "dispatches": 2669.0,
+   "operand_traffic": 5906.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 4597.0
+  },
+  "fibonacci": {
+   "operations": 3130.0,
+   "payload": 542.0,
+   "dispatches": 1294.0,
+   "operand_traffic": 2734.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 3130.0
+  },
+  "best_run": {
+   "operations": 1800.0,
+   "payload": 504.0,
+   "dispatches": 1048.0,
+   "operand_traffic": 2528.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 2080.0
+  },
+  "coin_ways": {
+   "operations": 4377.0,
+   "payload": 1862.0,
+   "dispatches": 2699.0,
+   "operand_traffic": 5620.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 4331.0
+  },
+  "longest_rising": {
+   "operations": 7388.0,
+   "payload": 2080.0,
+   "dispatches": 3964.0,
+   "operand_traffic": 8396.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 7181.0
+  },
+  "matrix_multiply": {
+   "operations": 9852.0,
+   "payload": 3596.0,
+   "dispatches": 5376.0,
+   "operand_traffic": 13568.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 9728.0
+  },
+  "transpose": {
+   "operations": 992.0,
+   "payload": 312.0,
+   "dispatches": 464.0,
+   "operand_traffic": 1128.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 908.0
+  },
+  "cheapest_path": {
+   "operations": 4368.0,
+   "payload": 1264.0,
+   "dispatches": 2878.0,
+   "operand_traffic": 6426.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 5246.0
+  },
+  "neighbours": {
+   "operations": 55612.0,
+   "payload": 14378.0,
+   "dispatches": 40274.0,
+   "operand_traffic": 85642.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 67504.0
+  }
+ },
+ "stack | found, for dispatches": {
+  "largest": {
+   "operations": 1046.0,
+   "payload": 266.0,
+   "dispatches": 422.0,
+   "operand_traffic": 1154.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 1028.0
+  },
+  "count_equal": {
+   "operations": 872.0,
+   "payload": 253.0,
+   "dispatches": 407.0,
+   "operand_traffic": 970.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 855.0
+  },
+  "dot": {
+   "operations": 1095.0,
+   "payload": 379.0,
+   "dispatches": 541.0,
+   "operand_traffic": 1413.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 1074.0
+  },
+  "prefix_sums": {
+   "operations": 938.0,
+   "payload": 258.0,
+   "dispatches": 464.0,
+   "operand_traffic": 1038.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 970.0
+  },
+  "insertion_sort": {
+   "operations": 7020.0,
+   "payload": 1976.0,
+   "dispatches": 3751.0,
+   "operand_traffic": 8618.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 7649.0
+  },
+  "bubble_sort": {
+   "operations": 4619.0,
+   "payload": 1390.0,
+   "dispatches": 2680.0,
+   "operand_traffic": 5788.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 5089.0
+  },
+  "selection_sort": {
+   "operations": 4599.0,
+   "payload": 1353.0,
+   "dispatches": 2012.0,
+   "operand_traffic": 4102.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 4181.0
+  },
+  "merge_sorted": {
+   "operations": 4596.0,
+   "payload": 1292.0,
+   "dispatches": 2696.0,
+   "operand_traffic": 6170.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 5147.0
+  },
+  "fibonacci": {
+   "operations": 3130.0,
+   "payload": 542.0,
+   "dispatches": 1148.0,
+   "operand_traffic": 3850.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 3178.0
+  },
+  "best_run": {
+   "operations": 1800.0,
+   "payload": 504.0,
+   "dispatches": 936.0,
+   "operand_traffic": 2664.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 2028.0
+  },
+  "coin_ways": {
+   "operations": 4377.0,
+   "payload": 1862.0,
+   "dispatches": 2715.0,
+   "operand_traffic": 6522.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 4681.0
+  },
+  "longest_rising": {
+   "operations": 7388.0,
+   "payload": 2080.0,
+   "dispatches": 3841.0,
+   "operand_traffic": 8584.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 7612.0
+  },
+  "matrix_multiply": {
+   "operations": 9852.0,
+   "payload": 3596.0,
+   "dispatches": 6030.0,
+   "operand_traffic": 15196.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 10942.0
+  },
+  "transpose": {
+   "operations": 992.0,
+   "payload": 312.0,
+   "dispatches": 552.0,
+   "operand_traffic": 1288.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 1060.0
+  },
+  "cheapest_path": {
+   "operations": 4368.0,
+   "payload": 1264.0,
+   "dispatches": 2872.0,
+   "operand_traffic": 6750.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 5462.0
+  },
+  "neighbours": {
+   "operations": 55612.0,
+   "payload": 14378.0,
+   "dispatches": 34834.0,
+   "operand_traffic": 82482.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 66116.0
+  }
+ },
+ "stack | random": {
+  "largest": {
+   "operations": 1046.0,
+   "payload": 266.0,
+   "dispatches": 967.2,
+   "operand_traffic": 1989.2,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 1621.6
+  },
+  "count_equal": {
+   "operations": 872.0,
+   "payload": 253.0,
+   "dispatches": 822.3,
+   "operand_traffic": 1630.6,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 1317.7
+  },
+  "dot": {
+   "operations": 1095.0,
+   "payload": 379.0,
+   "dispatches": 1041.7,
+   "operand_traffic": 2124.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 1626.1
+  },
+  "prefix_sums": {
+   "operations": 938.0,
+   "payload": 258.0,
+   "dispatches": 867.4,
+   "operand_traffic": 1681.2,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 1421.8
+  },
+  "insertion_sort": {
+   "operations": 7020.0,
+   "payload": 1976.0,
+   "dispatches": 6323.0,
+   "operand_traffic": 11869.8,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 10149.4
+  },
+  "bubble_sort": {
+   "operations": 4619.0,
+   "payload": 1390.0,
+   "dispatches": 4253.7,
+   "operand_traffic": 8297.6,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 6834.3
+  },
+  "selection_sort": {
+   "operations": 4599.0,
+   "payload": 1353.0,
+   "dispatches": 4306.4,
+   "operand_traffic": 8016.6,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 6711.4
+  },
+  "merge_sorted": {
+   "operations": 4596.0,
+   "payload": 1292.0,
+   "dispatches": 4277.9,
+   "operand_traffic": 8263.4,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 6802.1
+  },
+  "fibonacci": {
+   "operations": 3130.0,
+   "payload": 542.0,
+   "dispatches": 2944.0,
+   "operand_traffic": 5814.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 5148.8
+  },
+  "best_run": {
+   "operations": 1800.0,
+   "payload": 504.0,
+   "dispatches": 1648.4,
+   "operand_traffic": 3606.4,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 2785.2
+  },
+  "coin_ways": {
+   "operations": 4377.0,
+   "payload": 1862.0,
+   "dispatches": 4131.3,
+   "operand_traffic": 8359.6,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 6245.8
+  },
+  "longest_rising": {
+   "operations": 7388.0,
+   "payload": 2080.0,
+   "dispatches": 6848.9,
+   "operand_traffic": 12960.4,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 10832.2
+  },
+  "matrix_multiply": {
+   "operations": 9852.0,
+   "payload": 3596.0,
+   "dispatches": 9416.8,
+   "operand_traffic": 19801.6,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 14685.2
+  },
+  "transpose": {
+   "operations": 992.0,
+   "payload": 312.0,
+   "dispatches": 938.8,
+   "operand_traffic": 1897.6,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 1482.8
+  },
+  "cheapest_path": {
+   "operations": 4368.0,
+   "payload": 1264.0,
+   "dispatches": 4173.6,
+   "operand_traffic": 8074.4,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 6811.2
+  },
+  "neighbours": {
+   "operations": 55612.0,
+   "payload": 14378.0,
+   "dispatches": 51583.0,
+   "operand_traffic": 97510.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 82900.2
+  }
+ },
+ "register | base": {
+  "largest": {
+   "operations": 398.0,
+   "payload": 266.0,
+   "dispatches": 398.0,
+   "operand_traffic": 806.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 1270.0
+  },
+  "count_equal": {
+   "operations": 391.0,
+   "payload": 253.0,
+   "dispatches": 391.0,
+   "operand_traffic": 742.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 1198.0
+  },
+  "dot": {
+   "operations": 525.0,
+   "payload": 379.0,
+   "dispatches": 525.0,
+   "operand_traffic": 1063.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 1657.0
+  },
+  "prefix_sums": {
+   "operations": 398.0,
+   "payload": 258.0,
+   "dispatches": 398.0,
+   "operand_traffic": 706.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 1170.0
+  },
+  "insertion_sort": {
+   "operations": 3061.0,
+   "payload": 1976.0,
+   "dispatches": 3061.0,
+   "operand_traffic": 4804.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 8874.0
+  },
+  "bubble_sort": {
+   "operations": 2051.0,
+   "payload": 1390.0,
+   "dispatches": 2051.0,
+   "operand_traffic": 3662.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 6323.0
+  },
+  "selection_sort": {
+   "operations": 2311.0,
+   "payload": 1353.0,
+   "dispatches": 2311.0,
+   "operand_traffic": 3900.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 6510.0
+  },
+  "merge_sorted": {
+   "operations": 2119.0,
+   "payload": 1292.0,
+   "dispatches": 2119.0,
+   "operand_traffic": 3688.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 6365.0
+  },
+  "fibonacci": {
+   "operations": 1302.0,
+   "payload": 542.0,
+   "dispatches": 1302.0,
+   "operand_traffic": 2378.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 3882.0
+  },
+  "best_run": {
+   "operations": 656.0,
+   "payload": 504.0,
+   "dispatches": 656.0,
+   "operand_traffic": 1504.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 2304.0
+  },
+  "coin_ways": {
+   "operations": 2256.0,
+   "payload": 1862.0,
+   "dispatches": 2256.0,
+   "operand_traffic": 4392.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 7441.0
+  },
+  "longest_rising": {
+   "operations": 3478.0,
+   "payload": 2080.0,
+   "dispatches": 3478.0,
+   "operand_traffic": 5882.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 10152.0
+  },
+  "matrix_multiply": {
+   "operations": 4756.0,
+   "payload": 3596.0,
+   "dispatches": 4756.0,
+   "operand_traffic": 10128.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 15870.0
+  },
+  "transpose": {
+   "operations": 456.0,
+   "payload": 312.0,
+   "dispatches": 456.0,
+   "operand_traffic": 896.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 1416.0
+  },
+  "cheapest_path": {
+   "operations": 2106.0,
+   "payload": 1264.0,
+   "dispatches": 2106.0,
+   "operand_traffic": 3782.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 6686.0
+  },
+  "neighbours": {
+   "operations": 23626.0,
+   "payload": 14378.0,
+   "dispatches": 23626.0,
+   "operand_traffic": 38590.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 71872.0
+  }
+ },
+ "register | found, for size": {
+  "largest": {
+   "operations": 398.0,
+   "payload": 266.0,
+   "dispatches": 290.0,
+   "operand_traffic": 748.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 1004.0
+  },
+  "count_equal": {
+   "operations": 391.0,
+   "payload": 253.0,
+   "dispatches": 269.0,
+   "operand_traffic": 685.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 905.0
+  },
+  "dot": {
+   "operations": 525.0,
+   "payload": 379.0,
+   "dispatches": 342.0,
+   "operand_traffic": 896.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 1185.0
+  },
+  "prefix_sums": {
+   "operations": 398.0,
+   "payload": 258.0,
+   "dispatches": 224.0,
+   "operand_traffic": 598.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 722.0
+  },
+  "insertion_sort": {
+   "operations": 3061.0,
+   "payload": 1976.0,
+   "dispatches": 2751.0,
+   "operand_traffic": 4727.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 8021.0
+  },
+  "bubble_sort": {
+   "operations": 2051.0,
+   "payload": 1390.0,
+   "dispatches": 1448.0,
+   "operand_traffic": 3334.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 4900.0
+  },
+  "selection_sort": {
+   "operations": 2311.0,
+   "payload": 1353.0,
+   "dispatches": 1533.0,
+   "operand_traffic": 3420.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 4772.0
+  },
+  "merge_sorted": {
+   "operations": 2119.0,
+   "payload": 1292.0,
+   "dispatches": 1641.0,
+   "operand_traffic": 3505.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 5359.0
+  },
+  "fibonacci": {
+   "operations": 1302.0,
+   "payload": 542.0,
+   "dispatches": 930.0,
+   "operand_traffic": 2192.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 2960.0
+  },
+  "best_run": {
+   "operations": 656.0,
+   "payload": 504.0,
+   "dispatches": 528.0,
+   "operand_traffic": 1436.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 1988.0
+  },
+  "coin_ways": {
+   "operations": 2256.0,
+   "payload": 1862.0,
+   "dispatches": 1598.0,
+   "operand_traffic": 3752.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 5664.0
+  },
+  "longest_rising": {
+   "operations": 3478.0,
+   "payload": 2080.0,
+   "dispatches": 2422.0,
+   "operand_traffic": 5000.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 7603.0
+  },
+  "matrix_multiply": {
+   "operations": 4756.0,
+   "payload": 3596.0,
+   "dispatches": 3174.0,
+   "operand_traffic": 8566.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 11794.0
+  },
+  "transpose": {
+   "operations": 456.0,
+   "payload": 312.0,
+   "dispatches": 332.0,
+   "operand_traffic": 800.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 1116.0
+  },
+  "cheapest_path": {
+   "operations": 2106.0,
+   "payload": 1264.0,
+   "dispatches": 1642.0,
+   "operand_traffic": 3378.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 5616.0
+  },
+  "neighbours": {
+   "operations": 23626.0,
+   "payload": 14378.0,
+   "dispatches": 19704.0,
+   "operand_traffic": 37100.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 62662.0
+  }
+ },
+ "register | found, for dispatches": {
+  "largest": {
+   "operations": 398.0,
+   "payload": 266.0,
+   "dispatches": 290.0,
+   "operand_traffic": 748.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 1162.0
+  },
+  "count_equal": {
+   "operations": 391.0,
+   "payload": 253.0,
+   "dispatches": 277.0,
+   "operand_traffic": 685.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 1084.0
+  },
+  "dot": {
+   "operations": 525.0,
+   "payload": 379.0,
+   "dispatches": 350.0,
+   "operand_traffic": 896.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 1482.0
+  },
+  "prefix_sums": {
+   "operations": 398.0,
+   "payload": 258.0,
+   "dispatches": 282.0,
+   "operand_traffic": 648.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 1054.0
+  },
+  "insertion_sort": {
+   "operations": 3061.0,
+   "payload": 1976.0,
+   "dispatches": 2518.0,
+   "operand_traffic": 4330.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 8331.0
+  },
+  "bubble_sort": {
+   "operations": 2051.0,
+   "payload": 1390.0,
+   "dispatches": 1380.0,
+   "operand_traffic": 3216.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 5652.0
+  },
+  "selection_sort": {
+   "operations": 2311.0,
+   "payload": 1353.0,
+   "dispatches": 1359.0,
+   "operand_traffic": 3239.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 5558.0
+  },
+  "merge_sorted": {
+   "operations": 2119.0,
+   "payload": 1292.0,
+   "dispatches": 1557.0,
+   "operand_traffic": 3343.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 5803.0
+  },
+  "fibonacci": {
+   "operations": 1302.0,
+   "payload": 542.0,
+   "dispatches": 752.0,
+   "operand_traffic": 2192.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 3332.0
+  },
+  "best_run": {
+   "operations": 656.0,
+   "payload": 504.0,
+   "dispatches": 520.0,
+   "operand_traffic": 1436.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 2168.0
+  },
+  "coin_ways": {
+   "operations": 2256.0,
+   "payload": 1862.0,
+   "dispatches": 1606.0,
+   "operand_traffic": 3897.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 6791.0
+  },
+  "longest_rising": {
+   "operations": 3478.0,
+   "payload": 2080.0,
+   "dispatches": 2159.0,
+   "operand_traffic": 4788.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 8833.0
+  },
+  "matrix_multiply": {
+   "operations": 4756.0,
+   "payload": 3596.0,
+   "dispatches": 3284.0,
+   "operand_traffic": 8566.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 14398.0
+  },
+  "transpose": {
+   "operations": 456.0,
+   "payload": 312.0,
+   "dispatches": 324.0,
+   "operand_traffic": 784.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 1284.0
+  },
+  "cheapest_path": {
+   "operations": 2106.0,
+   "payload": 1264.0,
+   "dispatches": 1524.0,
+   "operand_traffic": 3252.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 6104.0
+  },
+  "neighbours": {
+   "operations": 23626.0,
+   "payload": 14378.0,
+   "dispatches": 16958.0,
+   "operand_traffic": 32946.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 65204.0
+  }
+ },
+ "register | random": {
+  "largest": {
+   "operations": 398.0,
+   "payload": 266.0,
+   "dispatches": 373.0,
+   "operand_traffic": 801.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 1230.0
+  },
+  "count_equal": {
+   "operations": 391.0,
+   "payload": 253.0,
+   "dispatches": 376.3,
+   "operand_traffic": 742.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 1178.4
+  },
+  "dot": {
+   "operations": 525.0,
+   "payload": 379.0,
+   "dispatches": 493.2,
+   "operand_traffic": 1047.1,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 1609.3
+  },
+  "prefix_sums": {
+   "operations": 398.0,
+   "payload": 258.0,
+   "dispatches": 363.0,
+   "operand_traffic": 686.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 1115.0
+  },
+  "insertion_sort": {
+   "operations": 3061.0,
+   "payload": 1976.0,
+   "dispatches": 2925.5,
+   "operand_traffic": 4728.9,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 8623.7
+  },
+  "bubble_sort": {
+   "operations": 2051.0,
+   "payload": 1390.0,
+   "dispatches": 1933.4,
+   "operand_traffic": 3615.2,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 6166.2
+  },
+  "selection_sort": {
+   "operations": 2311.0,
+   "payload": 1353.0,
+   "dispatches": 2205.7,
+   "operand_traffic": 3876.4,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 6357.5
+  },
+  "merge_sorted": {
+   "operations": 2119.0,
+   "payload": 1292.0,
+   "dispatches": 1959.5,
+   "operand_traffic": 3574.2,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 6081.5
+  },
+  "fibonacci": {
+   "operations": 1302.0,
+   "payload": 542.0,
+   "dispatches": 1211.4,
+   "operand_traffic": 2378.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 3734.8
+  },
+  "best_run": {
+   "operations": 656.0,
+   "payload": 504.0,
+   "dispatches": 626.0,
+   "operand_traffic": 1498.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 2262.0
+  },
+  "coin_ways": {
+   "operations": 2256.0,
+   "payload": 1862.0,
+   "dispatches": 2086.7,
+   "operand_traffic": 4252.7,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 7104.4
+  },
+  "longest_rising": {
+   "operations": 3478.0,
+   "payload": 2080.0,
+   "dispatches": 3297.5,
+   "operand_traffic": 5761.1,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 9774.4
+  },
+  "matrix_multiply": {
+   "operations": 4756.0,
+   "payload": 3596.0,
+   "dispatches": 4547.8,
+   "operand_traffic": 10012.2,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 15508.8
+  },
+  "transpose": {
+   "operations": 456.0,
+   "payload": 312.0,
+   "dispatches": 435.6,
+   "operand_traffic": 881.6,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 1377.6
+  },
+  "cheapest_path": {
+   "operations": 2106.0,
+   "payload": 1264.0,
+   "dispatches": 1996.6,
+   "operand_traffic": 3662.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 6436.0
+  },
+  "neighbours": {
+   "operations": 23626.0,
+   "payload": 14378.0,
+   "dispatches": 22482.0,
+   "operand_traffic": 37734.2,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 70065.2
+  }
+ },
+ "flow | base": {
+  "largest": {
+   "operations": 794.0,
+   "payload": 274.0,
+   "dispatches": 794.0,
+   "operand_traffic": 2836.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 2614.0,
+   "rounds": 264.0,
+   "peak_waiting": 12.0
+  },
+  "count_equal": {
+   "operations": 911.0,
+   "payload": 269.0,
+   "dispatches": 911.0,
+   "operand_traffic": 3046.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 2912.0,
+   "rounds": 252.0,
+   "peak_waiting": 15.0
+  },
+  "dot": {
+   "operations": 1000.0,
+   "payload": 395.0,
+   "dispatches": 1000.0,
+   "operand_traffic": 3548.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 3199.0,
+   "rounds": 276.0,
+   "peak_waiting": 15.0
+  },
+  "prefix_sums": {
+   "operations": 794.0,
+   "payload": 274.0,
+   "dispatches": 794.0,
+   "operand_traffic": 2836.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 2622.0,
+   "rounds": 290.0,
+   "peak_waiting": 27.0
+  },
+  "insertion_sort": {
+   "operations": 5886.0,
+   "payload": 1984.0,
+   "dispatches": 5886.0,
+   "operand_traffic": 20522.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 19115.0,
+   "rounds": 2257.0,
+   "peak_waiting": 51.0
+  },
+  "bubble_sort": {
+   "operations": 4826.0,
+   "payload": 1448.0,
+   "dispatches": 4826.0,
+   "operand_traffic": 16708.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 15642.0,
+   "rounds": 1248.0,
+   "peak_waiting": 141.0
+  },
+  "selection_sort": {
+   "operations": 4674.0,
+   "payload": 1361.0,
+   "dispatches": 4674.0,
+   "operand_traffic": 16790.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 15312.0,
+   "rounds": 1582.0,
+   "peak_waiting": 233.0
+  },
+  "merge_sorted": {
+   "operations": 4942.0,
+   "payload": 1308.0,
+   "dispatches": 4942.0,
+   "operand_traffic": 18380.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 16049.0,
+   "rounds": 1375.0,
+   "peak_waiting": 182.0
+  },
+  "fibonacci": {
+   "operations": 2102.0,
+   "payload": 566.0,
+   "dispatches": 2102.0,
+   "operand_traffic": 7472.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 6896.0,
+   "rounds": 760.0,
+   "peak_waiting": 12.0
+  },
+  "best_run": {
+   "operations": 1256.0,
+   "payload": 512.0,
+   "dispatches": 1256.0,
+   "operand_traffic": 4616.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 4176.0,
+   "rounds": 328.0,
+   "peak_waiting": 19.0
+  },
+  "coin_ways": {
+   "operations": 3518.0,
+   "payload": 1870.0,
+   "dispatches": 3518.0,
+   "operand_traffic": 11612.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 11113.0,
+   "rounds": 1348.0,
+   "peak_waiting": 94.0
+  },
+  "longest_rising": {
+   "operations": 8460.0,
+   "payload": 2210.0,
+   "dispatches": 8460.0,
+   "operand_traffic": 30826.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 27645.0,
+   "rounds": 2929.0,
+   "peak_waiting": 105.0
+  },
+  "matrix_multiply": {
+   "operations": 10378.0,
+   "payload": 3784.0,
+   "dispatches": 10378.0,
+   "operand_traffic": 35440.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 33064.0,
+   "rounds": 2122.0,
+   "peak_waiting": 77.0
+  },
+  "transpose": {
+   "operations": 940.0,
+   "payload": 320.0,
+   "dispatches": 940.0,
+   "operand_traffic": 3096.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 3020.0,
+   "rounds": 248.0,
+   "peak_waiting": 41.0
+  },
+  "cheapest_path": {
+   "operations": 3774.0,
+   "payload": 1294.0,
+   "dispatches": 3774.0,
+   "operand_traffic": 13624.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 12524.0,
+   "rounds": 1108.0,
+   "peak_waiting": 87.0
+  },
+  "neighbours": {
+   "operations": 48254.0,
+   "payload": 14600.0,
+   "dispatches": 48254.0,
+   "operand_traffic": 165904.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 173764.0,
+   "rounds": 6314.0,
+   "peak_waiting": 161.0
+  }
+ },
+ "flow | found, for size": {
+  "largest": {
+   "operations": 794.0,
+   "payload": 274.0,
+   "dispatches": 794.0,
+   "operand_traffic": 2836.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 2614.0,
+   "rounds": 264.0,
+   "peak_waiting": 12.0
+  },
+  "count_equal": {
+   "operations": 911.0,
+   "payload": 269.0,
+   "dispatches": 911.0,
+   "operand_traffic": 3046.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 2912.0,
+   "rounds": 252.0,
+   "peak_waiting": 15.0
+  },
+  "dot": {
+   "operations": 1000.0,
+   "payload": 395.0,
+   "dispatches": 947.0,
+   "operand_traffic": 3442.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 3093.0,
+   "rounds": 276.0,
+   "peak_waiting": 15.0
+  },
+  "prefix_sums": {
+   "operations": 794.0,
+   "payload": 274.0,
+   "dispatches": 794.0,
+   "operand_traffic": 2836.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 2622.0,
+   "rounds": 290.0,
+   "peak_waiting": 27.0
+  },
+  "insertion_sort": {
+   "operations": 5886.0,
+   "payload": 1984.0,
+   "dispatches": 5420.0,
+   "operand_traffic": 19590.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 18183.0,
+   "rounds": 2257.0,
+   "peak_waiting": 51.0
+  },
+  "bubble_sort": {
+   "operations": 4826.0,
+   "payload": 1448.0,
+   "dispatches": 4651.0,
+   "operand_traffic": 16358.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 15292.0,
+   "rounds": 1248.0,
+   "peak_waiting": 141.0
+  },
+  "selection_sort": {
+   "operations": 4674.0,
+   "payload": 1361.0,
+   "dispatches": 4674.0,
+   "operand_traffic": 16790.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 15312.0,
+   "rounds": 1582.0,
+   "peak_waiting": 233.0
+  },
+  "merge_sorted": {
+   "operations": 4942.0,
+   "payload": 1308.0,
+   "dispatches": 4780.0,
+   "operand_traffic": 18056.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 15725.0,
+   "rounds": 1375.0,
+   "peak_waiting": 182.0
+  },
+  "fibonacci": {
+   "operations": 2102.0,
+   "payload": 566.0,
+   "dispatches": 2102.0,
+   "operand_traffic": 7472.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 6896.0,
+   "rounds": 760.0,
+   "peak_waiting": 12.0
+  },
+  "best_run": {
+   "operations": 1256.0,
+   "payload": 512.0,
+   "dispatches": 1256.0,
+   "operand_traffic": 4616.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 4176.0,
+   "rounds": 328.0,
+   "peak_waiting": 19.0
+  },
+  "coin_ways": {
+   "operations": 3518.0,
+   "payload": 1870.0,
+   "dispatches": 3220.0,
+   "operand_traffic": 11016.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 10517.0,
+   "rounds": 1348.0,
+   "peak_waiting": 94.0
+  },
+  "longest_rising": {
+   "operations": 8460.0,
+   "payload": 2210.0,
+   "dispatches": 8235.0,
+   "operand_traffic": 30376.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 27195.0,
+   "rounds": 2929.0,
+   "peak_waiting": 105.0
+  },
+  "matrix_multiply": {
+   "operations": 10378.0,
+   "payload": 3784.0,
+   "dispatches": 9760.0,
+   "operand_traffic": 34204.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 31828.0,
+   "rounds": 2122.0,
+   "peak_waiting": 77.0
+  },
+  "transpose": {
+   "operations": 940.0,
+   "payload": 320.0,
+   "dispatches": 876.0,
+   "operand_traffic": 2968.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 2892.0,
+   "rounds": 248.0,
+   "peak_waiting": 41.0
+  },
+  "cheapest_path": {
+   "operations": 3774.0,
+   "payload": 1294.0,
+   "dispatches": 3620.0,
+   "operand_traffic": 13316.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 12032.0,
+   "rounds": 1108.0,
+   "peak_waiting": 87.0
+  },
+  "neighbours": {
+   "operations": 48254.0,
+   "payload": 14600.0,
+   "dispatches": 45630.0,
+   "operand_traffic": 160656.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 165864.0,
+   "rounds": 6314.0,
+   "peak_waiting": 161.0
+  }
+ },
+ "flow | found, for dispatches": {
+  "largest": {
+   "operations": 794.0,
+   "payload": 274.0,
+   "dispatches": 794.0,
+   "operand_traffic": 2836.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 2614.0,
+   "rounds": 264.0,
+   "peak_waiting": 12.0
+  },
+  "count_equal": {
+   "operations": 911.0,
+   "payload": 269.0,
+   "dispatches": 911.0,
+   "operand_traffic": 3046.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 2912.0,
+   "rounds": 252.0,
+   "peak_waiting": 15.0
+  },
+  "dot": {
+   "operations": 1000.0,
+   "payload": 395.0,
+   "dispatches": 947.0,
+   "operand_traffic": 3442.0,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 3093.0,
+   "rounds": 276.0,
+   "peak_waiting": 15.0
+  },
+  "prefix_sums": {
+   "operations": 794.0,
+   "payload": 274.0,
+   "dispatches": 794.0,
+   "operand_traffic": 2836.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 2622.0,
+   "rounds": 290.0,
+   "peak_waiting": 27.0
+  },
+  "insertion_sort": {
+   "operations": 5886.0,
+   "payload": 1984.0,
+   "dispatches": 5420.0,
+   "operand_traffic": 19590.0,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 18183.0,
+   "rounds": 2257.0,
+   "peak_waiting": 51.0
+  },
+  "bubble_sort": {
+   "operations": 4826.0,
+   "payload": 1448.0,
+   "dispatches": 4651.0,
+   "operand_traffic": 16358.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 15292.0,
+   "rounds": 1248.0,
+   "peak_waiting": 141.0
+  },
+  "selection_sort": {
+   "operations": 4674.0,
+   "payload": 1361.0,
+   "dispatches": 4674.0,
+   "operand_traffic": 16790.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 15312.0,
+   "rounds": 1582.0,
+   "peak_waiting": 233.0
+  },
+  "merge_sorted": {
+   "operations": 4942.0,
+   "payload": 1308.0,
+   "dispatches": 4780.0,
+   "operand_traffic": 18056.0,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 15725.0,
+   "rounds": 1375.0,
+   "peak_waiting": 182.0
+  },
+  "fibonacci": {
+   "operations": 2102.0,
+   "payload": 566.0,
+   "dispatches": 2102.0,
+   "operand_traffic": 7472.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 6896.0,
+   "rounds": 760.0,
+   "peak_waiting": 12.0
+  },
+  "best_run": {
+   "operations": 1256.0,
+   "payload": 512.0,
+   "dispatches": 1256.0,
+   "operand_traffic": 4616.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 4176.0,
+   "rounds": 328.0,
+   "peak_waiting": 19.0
+  },
+  "coin_ways": {
+   "operations": 3518.0,
+   "payload": 1870.0,
+   "dispatches": 3220.0,
+   "operand_traffic": 11016.0,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 10517.0,
+   "rounds": 1348.0,
+   "peak_waiting": 94.0
+  },
+  "longest_rising": {
+   "operations": 8460.0,
+   "payload": 2210.0,
+   "dispatches": 8235.0,
+   "operand_traffic": 30376.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 27195.0,
+   "rounds": 2929.0,
+   "peak_waiting": 105.0
+  },
+  "matrix_multiply": {
+   "operations": 10378.0,
+   "payload": 3784.0,
+   "dispatches": 9760.0,
+   "operand_traffic": 34204.0,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 31828.0,
+   "rounds": 2122.0,
+   "peak_waiting": 77.0
+  },
+  "transpose": {
+   "operations": 940.0,
+   "payload": 320.0,
+   "dispatches": 876.0,
+   "operand_traffic": 2968.0,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 2892.0,
+   "rounds": 248.0,
+   "peak_waiting": 41.0
+  },
+  "cheapest_path": {
+   "operations": 3774.0,
+   "payload": 1294.0,
+   "dispatches": 3620.0,
+   "operand_traffic": 13316.0,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 12032.0,
+   "rounds": 1108.0,
+   "peak_waiting": 87.0
+  },
+  "neighbours": {
+   "operations": 48254.0,
+   "payload": 14600.0,
+   "dispatches": 45630.0,
+   "operand_traffic": 160656.0,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 165864.0,
+   "rounds": 6314.0,
+   "peak_waiting": 161.0
+  }
+ },
+ "flow | random": {
+  "largest": {
+   "operations": 794.0,
+   "payload": 274.0,
+   "dispatches": 784.0,
+   "operand_traffic": 2816.0,
+   "memory_accesses": 58.0,
+   "bytes_fetched": 2594.0,
+   "rounds": 264.0,
+   "peak_waiting": 12.0
+  },
+  "count_equal": {
+   "operations": 911.0,
+   "payload": 269.0,
+   "dispatches": 911.0,
+   "operand_traffic": 3046.0,
+   "memory_accesses": 49.0,
+   "bytes_fetched": 2912.0,
+   "rounds": 252.0,
+   "peak_waiting": 15.0
+  },
+  "dot": {
+   "operations": 1000.0,
+   "payload": 395.0,
+   "dispatches": 978.8,
+   "operand_traffic": 3505.6,
+   "memory_accesses": 106.0,
+   "bytes_fetched": 3156.6,
+   "rounds": 276.0,
+   "peak_waiting": 15.0
+  },
+  "prefix_sums": {
+   "operations": 794.0,
+   "payload": 274.0,
+   "dispatches": 794.0,
+   "operand_traffic": 2836.0,
+   "memory_accesses": 100.0,
+   "bytes_fetched": 2622.0,
+   "rounds": 290.0,
+   "peak_waiting": 27.0
+  },
+  "insertion_sort": {
+   "operations": 5886.0,
+   "payload": 1984.0,
+   "dispatches": 5746.2,
+   "operand_traffic": 20242.4,
+   "memory_accesses": 682.0,
+   "bytes_fetched": 18812.1,
+   "rounds": 2257.0,
+   "peak_waiting": 51.0
+  },
+  "bubble_sort": {
+   "operations": 4826.0,
+   "payload": 1448.0,
+   "dispatches": 4773.5,
+   "operand_traffic": 16603.0,
+   "memory_accesses": 350.0,
+   "bytes_fetched": 15537.0,
+   "rounds": 1248.0,
+   "peak_waiting": 141.0
+  },
+  "selection_sort": {
+   "operations": 4674.0,
+   "payload": 1361.0,
+   "dispatches": 4674.0,
+   "operand_traffic": 16790.0,
+   "memory_accesses": 582.0,
+   "bytes_fetched": 15312.0,
+   "rounds": 1582.0,
+   "peak_waiting": 233.0
+  },
+  "merge_sorted": {
+   "operations": 4942.0,
+   "payload": 1308.0,
+   "dispatches": 4856.2,
+   "operand_traffic": 18208.4,
+   "memory_accesses": 324.0,
+   "bytes_fetched": 15861.2,
+   "rounds": 1375.0,
+   "peak_waiting": 182.0
+  },
+  "fibonacci": {
+   "operations": 2102.0,
+   "payload": 566.0,
+   "dispatches": 2102.0,
+   "operand_traffic": 7472.0,
+   "memory_accesses": 0.0,
+   "bytes_fetched": 6896.0,
+   "rounds": 760.0,
+   "peak_waiting": 12.0
+  },
+  "best_run": {
+   "operations": 1256.0,
+   "payload": 512.0,
+   "dispatches": 1232.0,
+   "operand_traffic": 4568.0,
+   "memory_accesses": 76.0,
+   "bytes_fetched": 4128.0,
+   "rounds": 328.0,
+   "peak_waiting": 19.0
+  },
+  "coin_ways": {
+   "operations": 3518.0,
+   "payload": 1870.0,
+   "dispatches": 3292.9,
+   "operand_traffic": 11161.8,
+   "memory_accesses": 614.0,
+   "bytes_fetched": 10617.7,
+   "rounds": 1348.0,
+   "peak_waiting": 94.0
+  },
+  "longest_rising": {
+   "operations": 8460.0,
+   "payload": 2210.0,
+   "dispatches": 8320.0,
+   "operand_traffic": 30546.0,
+   "memory_accesses": 649.0,
+   "bytes_fetched": 27325.7,
+   "rounds": 2929.0,
+   "peak_waiting": 105.0
+  },
+  "matrix_multiply": {
+   "operations": 10378.0,
+   "payload": 3784.0,
+   "dispatches": 10076.8,
+   "operand_traffic": 34837.6,
+   "memory_accesses": 618.0,
+   "bytes_fetched": 32461.6,
+   "rounds": 2122.0,
+   "peak_waiting": 77.0
+  },
+  "transpose": {
+   "operations": 940.0,
+   "payload": 320.0,
+   "dispatches": 911.2,
+   "operand_traffic": 3038.4,
+   "memory_accesses": 64.0,
+   "bytes_fetched": 2962.4,
+   "rounds": 248.0,
+   "peak_waiting": 41.0
+  },
+  "cheapest_path": {
+   "operations": 3774.0,
+   "payload": 1294.0,
+   "dispatches": 3652.2,
+   "operand_traffic": 13380.4,
+   "memory_accesses": 204.0,
+   "bytes_fetched": 12130.0,
+   "rounds": 1108.0,
+   "peak_waiting": 87.0
+  },
+  "neighbours": {
+   "operations": 48254.0,
+   "payload": 14600.0,
+   "dispatches": 47288.8,
+   "operand_traffic": 163973.6,
+   "memory_accesses": 530.0,
+   "bytes_fetched": 170762.4,
+   "rounds": 6314.0,
+   "peak_waiting": 161.0
+  }
+ }
+}

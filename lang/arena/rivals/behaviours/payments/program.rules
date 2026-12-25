@@ -1,0 +1,147 @@
+enum PaymentStatus { created, capturing, captured, failed, cancelled }
+
+enum TransferStatus { sending, sent, rejected }
+
+table Customer {
+  email: text
+  blocked: bool = false
+}
+
+# A customer's payment for one order.
+table Payment {
+  customer: ref Customer
+  order: text
+  amount: int
+  status: PaymentStatus = created
+  flow status: created -> capturing | cancelled, capturing -> captured | failed
+}
+
+# Money going back to a customer.
+table Refund {
+  payment: ref Payment
+  amount: int
+  reason: text
+  status: TransferStatus = sending
+  flow status: sending -> sent | rejected
+}
+
+# Money going to the shop's own bank account.
+table Payout {
+  amount: int
+  status: TransferStatus = sending
+  flow status: sending -> sent | rejected
+}
+
+# Takes money from the customer. The provider does not deduplicate requests.
+effect charge(payment: ref Payment, amount: int) -> ok | declined
+
+# Returns money to the customer. Not deduplicated either.
+effect repay(refund: ref Refund, amount: int) -> ok | declined
+
+# Sends money to the shop's bank. Not deduplicated either.
+effect transfer(payout: ref Payout, amount: int) -> ok | declined
+
+operation register(email: text) -> ref Customer
+operation block(customer: ref Customer)
+operation create_payment(customer: ref Customer, order: text, amount: int) -> ref Payment
+operation cancel(payment: ref Payment)
+operation capture(payment: ref Payment)
+operation refund(payment: ref Payment, amount: int, reason: text) -> ref Refund
+operation pay_out(amount: int) -> ref Payout
+operation reconcile()
+
+# Refunded or being refunded.
+fact refunded(payment: ref Payment) -> int =
+  sum(r.amount for r in Refund where r.payment == payment and r.status != rejected)
+
+fact refundable(payment: ref Payment) -> int =
+  if payment.status == captured then payment.amount - refunded(payment) else 0
+
+# What the shop still holds: captured, minus refunds and payouts, sent or under way.
+fact balance() -> int = sum(p.amount for p in Payment where p.status == captured)
+  - sum(refunded(p) for p in Payment)
+  - sum(o.amount for o in Payout where o.status != rejected)
+
+# What a customer has spent: captured payments minus refunds.
+fact spent(customer: ref Customer) -> int =
+  sum(p.amount - refunded(p) for p in Payment where p.customer == customer and p.status == captured)
+
+# -- customers
+
+rule email_has_at on register if not contains(email, "@") refuse bad_email
+rule email_unused on register if any(c in Customer where c.email == email) refuse email_taken
+rule open_customer on register add c = Customer { email: email } return c
+
+rule block_customer on block set customer.blocked = true
+
+# -- payments
+
+rule amount_is_positive on create_payment, refund, pay_out if amount <= 0 refuse bad_amount
+
+rule order_is_consistent on create_payment
+  given p = find(p in Payment where p.order == order)
+  if p.customer != customer or p.amount != amount
+  refuse order_conflict
+
+# Asking again for the same order returns the same payment.
+rule order_repeated on create_payment
+  given p = find(p in Payment where p.order == order)
+  stop with p
+  after order_is_consistent
+
+rule blocked_cannot_order on create_payment if customer.blocked refuse customer_blocked after order_repeated
+rule open_payment on create_payment
+  add p = Payment { customer: customer, order: order, amount: amount }
+  return p
+
+rule only_created on cancel, capture if payment.status != created refuse bad_status
+rule cancel_payment on cancel set payment.status = cancelled
+
+rule blocked_cannot_pay on capture if payment.customer.blocked refuse customer_blocked after only_created
+rule start_capture on capture set payment.status = capturing
+rule charge_payment on Payment.status = capturing as p perform charge(payment: p, amount: p.amount)
+rule charge_worked on charge ok set payment.status = captured
+rule charge_refused on charge declined set payment.status = failed
+
+# -- money out
+
+rule within_payment on refund if amount > refundable(payment) refuse too_much
+rule open_refund on refund
+  add r = Refund { payment: payment, amount: amount, reason: reason }
+  return r
+rule refund_within_balance on new Refund as r if balance() < 0 refuse low_balance
+rule send_refund on Refund.status = sending as r perform repay(refund: r, amount: r.amount)
+rule refund_worked on repay ok set refund.status = sent
+rule refund_refused on repay declined set refund.status = rejected
+
+rule open_payout on pay_out add o = Payout { amount: amount } return o
+rule payout_within_balance on new Payout as o if balance() < 0 refuse too_much
+rule send_payout on Payout.status = sending as o perform transfer(payout: o, amount: o.amount)
+rule payout_worked on transfer ok set payout.status = sent
+rule payout_refused on transfer declined set payout.status = rejected
+
+# -- interrupted work
+
+# A lost response changes nothing: the row stays in progress until reconcile.
+rule response_lost on charge unknown, repay unknown, transfer unknown nothing
+
+# Settles what was interrupted, by asking the providers what they applied.
+rule settle_payments on reconcile
+  for p in Payment where p.status == capturing
+  set p.status = if any(c in charge where c.payment == p) then captured else failed
+rule settle_refunds on reconcile
+  for r in Refund where r.status == sending
+  set r.status = if any(c in repay where c.refund == r) then sent else rejected
+rule settle_payouts on reconcile
+  for o in Payout where o.status == sending
+  set o.status = if any(c in transfer where c.payout == o) then sent else rejected
+
+invariant charged_at_most_once: all p in Payment: count(c in charge where c.payment == p) <= 1
+invariant charged_the_right_amount: all c in charge: c.amount == c.payment.amount
+invariant captured_means_charged: all p in Payment where p.status == captured: any(c in charge where c.payment == p)
+invariant failed_means_not_charged:
+  all p in Payment where p.status in [failed, cancelled]: not any(c in charge where c.payment == p)
+invariant one_payment_per_order: all p in Payment: count(q in Payment where q.order == p.order) == 1
+invariant refunds_within_payment: all p in Payment: sum(c.amount for c in repay where c.refund.payment == p) <= p.amount
+invariant never_pays_out_more_than_it_took:
+  sum(c.amount for c in transfer) + sum(c.amount for c in repay) <= sum(c.amount for c in charge)

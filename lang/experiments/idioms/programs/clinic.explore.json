@@ -1,0 +1,48 @@
+{
+ "seed": [
+  {
+   "call": "register",
+   "args": {
+    "name": "ann"
+   }
+  },
+  {
+   "call": "add_doctor",
+   "args": {
+    "name": "dr x",
+    "slots": 1
+   }
+  },
+  {
+   "call": "add_doctor",
+   "args": {
+    "name": "dr y",
+    "slots": 1
+   }
+  },
+  {
+   "call": "arrange",
+   "args": {
+    "patient": "Patient-1",
+    "doctor": "Doctor-1"
+   }
+  }
+ ],
+ "samples": {
+  "name": [
+   "bob"
+  ],
+  "slots": [
+   1
+  ],
+  "price": [
+   10
+  ],
+  "amount": [
+   10
+  ]
+ },
+ "bounds": {
+  "depth": 4
+ }
+}

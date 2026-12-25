@@ -1,0 +1,55 @@
+# Expands repetitions such as 3[ab] (-> ababab); nested ones are allowed.
+
+fn is_digit(c: text) -> bool {
+  return contains("0123456789", c)
+}
+
+fn repeat_text(part: text, n: int) -> text {
+  var r = ""
+  for k in range(0, n) {
+    r = r + part
+  }
+  return r
+}
+
+# Each open bracket has a frame of text (outs) and a repeat count (counts).
+fn unpack(source: text) -> text {
+  var outs: [text] = [""]
+  var counts: [int] = []
+  var digits = ""
+  for i in range(0, len(source)) {
+    let c = source[i] ?? ""
+    if is_digit(c) {
+      digits = digits + c
+    } else if c == "[" {
+      if digits == "" {
+        fail bad_input
+      }
+      counts = counts + [parse_int(digits) ?? 0]
+      digits = ""
+      outs = outs + [""]
+    } else if c == "]" {
+      if digits != "" {
+        fail bad_input
+      }
+      if len(counts) == 0 {
+        fail bad_input
+      }
+      let n = counts[len(counts) - 1] ?? 0
+      let part = outs[len(outs) - 1] ?? ""
+      counts = slice(counts, 0, len(counts) - 1)
+      outs = slice(outs, 0, len(outs) - 1)
+      let top = outs[len(outs) - 1] ?? ""
+      outs[len(outs) - 1] = top + repeat_text(part, n)
+    } else {
+      if digits != "" {
+        fail bad_input
+      }
+      outs[len(outs) - 1] = (outs[len(outs) - 1] ?? "") + c
+    }
+  }
+  if digits != "" or len(counts) > 0 {
+    fail bad_input
+  }
+  return outs[0] ?? ""
+}

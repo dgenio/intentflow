@@ -1,0 +1,23 @@
+[
+ {"name": "a payment is taken once, and asking again gives the same payment", "steps": [
+  {"call": "create_payment", "args": {"order": "o1", "amount": 50}, "returns": "Payment-1"},
+  {"call": "create_payment", "args": {"order": "o1", "amount": 50}, "returns": "Payment-1"},
+  {"call": "create_payment", "args": {"order": "o1", "amount": 60}, "fails": "order_conflict"},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["ok"], "expect": {"Payment-1.status": "captured"}},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "fails": "bad_status"}]},
+ {"name": "a declined refund can be tried again, a second one cannot exceed the rest", "steps": [
+  {"call": "create_payment", "args": {"order": "o1", "amount": 50}, "returns": "Payment-1"},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["ok"]},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 30}, "effects": ["declined"], "expect": {"Refund-1.status": "failed"}},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 30}, "effects": ["ok"], "expect": {"Refund-2.status": "captured"}},
+  {"call": "refund", "args": {"payment": "Payment-1", "amount": 21}, "fails": "too_much"},
+  {"call": "refundable", "args": {"payment": "Payment-1"}, "returns": 20}]},
+ {"name": "a lost answer is settled by asking the provider", "steps": [
+  {"call": "create_payment", "args": {"order": "o1", "amount": 50}, "returns": "Payment-1"},
+  {"call": "capture", "args": {"payment": "Payment-1"}, "effects": ["unknown:applied"], "expect": {"Payment-1.status": "capturing"}},
+  {"call": "cancel", "args": {"payment": "Payment-1"}, "fails": "bad_status"},
+  {"call": "reconcile", "args": {}, "expect": {"Payment-1.status": "captured"}},
+  {"call": "create_payment", "args": {"order": "o2", "amount": 50}, "returns": "Payment-2"},
+  {"call": "capture", "args": {"payment": "Payment-2"}, "effects": ["unknown:lost"]},
+  {"call": "reconcile", "args": {}, "expect": {"Payment-2.status": "failed"}}]}
+]

@@ -1,0 +1,55 @@
+# Line diff: keeps as many lines as possible, working from the top.
+
+# Length of the longest common subsequence of two lists of lines.
+# t maps (i * (len(b) + 1) + j) to the LCS length of a[i:] and b[j:].
+fn lcs(a: [text], b: [text]) -> int {
+  var t: {int: int} = {}
+  var i = len(a)
+  while i >= 0 {
+    var j = len(b)
+    while j >= 0 {
+      var v = 0
+      if i < len(a) and j < len(b) {
+        if a[i] == b[j] {
+          v = 1 + (t[(i + 1) * (len(b) + 1) + j + 1] ?? 0)
+        } else {
+          v = max(t[(i + 1) * (len(b) + 1) + j] ?? 0, t[i * (len(b) + 1) + j + 1] ?? 0)
+        }
+      }
+      t = put(t, i * (len(b) + 1) + j, v)
+      j = j - 1
+    }
+    i = i - 1
+  }
+  return t[0] ?? 0
+}
+
+fn changes(old: [text], new: [text]) -> [text] {
+  var out: [text] = []
+  var i = 0
+  var j = 0
+  while i < len(old) or j < len(new) {
+    var same = false
+    if i < len(old) and j < len(new) {
+      same = (old[i] ?? "") == (new[j] ?? "")
+    }
+    if same {
+      out = out + ["  " + (old[i] ?? "")]
+      i = i + 1
+      j = j + 1
+    } else if j >= len(new) {
+      out = out + ["- " + (old[i] ?? "")]
+      i = i + 1
+    } else if i >= len(old) {
+      out = out + ["+ " + (new[j] ?? "")]
+      j = j + 1
+    } else if lcs(slice(old, i, len(old)), slice(new, j + 1, len(new))) > lcs(slice(old, i + 1, len(old)), slice(new, j, len(new))) {
+      out = out + ["+ " + (new[j] ?? "")]
+      j = j + 1
+    } else {
+      out = out + ["- " + (old[i] ?? "")]
+      i = i + 1
+    }
+  }
+  return out
+}

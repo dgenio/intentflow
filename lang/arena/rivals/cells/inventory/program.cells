@@ -1,0 +1,91 @@
+enum OrderStatus: open, confirmed, shipping, shipped, cancelled
+
+Product.sku: text
+Product.price: int
+Product.stock: int = 0  # What is on the shelf.
+Product.bought: int = 0  # Everything that ever arrived.
+
+Order.buyer: text
+Order.status: OrderStatus = open
+flow Order.status: open -> confirmed | cancelled, confirmed -> shipping | cancelled, shipping -> shipped | confirmed
+
+Line.order: ref Order  # One product in an order.
+Line.product: ref Product
+Line.qty: int  # Reserved until the order is shipped or cancelled.
+
+Purchase.product: ref Product  # Goods asked for from the supplier.
+Purchase.qty: int
+Purchase.arrived: bool = false
+
+effect dispatch(order: ref Order, address: text) -> ok | refused  # Hands an order to the carrier. Asking twice sends two parcels.
+effect buy(purchase: ref Purchase, qty: int) -> ok | refused  # Asks the supplier for goods. Asking twice buys twice.
+
+fn reserved(product: ref Product) -> int = sum(l.qty for l in Line where l.product == product and l.order.status in [open, confirmed, shipping])  # Reserved by orders that are not finished.
+fn available(product: ref Product) -> int = product.stock - reserved(product)
+fn total(order: ref Order) -> int = sum(l.qty * l.product.price for l in Line where l.order == order)
+fn spent(buyer: text) -> int = sum(total(o) for o in Order where o.buyer == buyer and o.status == shipped)  # Everything a buyer has received so far, in money.
+
+op add_product(sku: text, price: int) -> ref Product
+add_product.10 need price > 0 else bad_price
+add_product.20 need not any(p in Product where p.sku == sku) else sku_taken
+add_product.30 return insert Product(sku, price)
+
+op open_order(buyer: text) -> ref Order
+open_order.10 need len(trim(buyer)) > 0 else bad_buyer
+open_order.20 return insert Order(buyer)
+
+op add_line(order: ref Order, product: ref Product, qty: int) -> ref Line  # Adds to an open order. A product appears in an order once; adding it again raises its quantity.
+add_line.10 need order.status == open else bad_status
+add_line.20 need qty > 0 else bad_quantity
+add_line.30 need qty <= available(product) else out_of_stock
+add_line.40 old = find(l in Line where l.order == order and l.product == product)
+add_line.50 if old: old.qty = old.qty + qty
+add_line.60 if old: return old
+add_line.70 return insert Line(order, product, qty)
+
+op confirm(order: ref Order)
+confirm.10 need order.status == open else bad_status
+confirm.20 need any(l in Line where l.order == order) else empty_order
+confirm.30 order.status = confirmed
+
+op cancel(order: ref Order)
+cancel.10 need order.status in [open, confirmed] else bad_status
+cancel.20 order.status = cancelled
+
+op ship(order: ref Order, address: text)
+ship.10 need order.status == confirmed else bad_status
+ship.20 order.status = shipping  # Recorded before the parcel leaves, so that nobody can send a second one.
+ship.30 answer = do dispatch(order, address)
+ship.40 waiting = order.status == shipping  # Not if `settle` ran in the meantime.
+ship.50 if answer == ok and waiting: order.status = shipped
+ship.60 if answer == ok and waiting: for l in Line where l.order == order: l.product.stock = l.product.stock - l.qty
+ship.70 if answer == refused and waiting: order.status = confirmed
+ship.80 if answer == unknown: pass
+
+op restock(product: ref Product, qty: int) -> ref Purchase
+restock.10 need qty > 0 else bad_quantity
+restock.20 b = insert Purchase(product, qty)
+restock.30 answer = do buy(purchase: b, qty)
+restock.40 if answer == refused: fail supplier_refused
+restock.50 if answer in [ok, unknown]: pass
+restock.60 return b
+
+op receive(purchase: ref Purchase)  # The goods of a purchase have arrived.
+receive.10 need not purchase.arrived else already_received
+receive.20 need any(c in buy where c.purchase == purchase) else never_bought
+receive.30 purchase.arrived = true
+receive.40 purchase.product.stock = purchase.product.stock + purchase.qty
+receive.50 purchase.product.bought = purchase.product.bought + purchase.qty
+
+op settle()  # Settles orders whose dispatch was interrupted, by asking the carrier.
+settle.10 for o in Order where o.status == shipping
+settle.20 each o: sent = any(c in dispatch where c.order == o)
+settle.30 each o: o.status = if sent then shipped else confirmed
+settle.40 each o: if sent: for l in Line where l.order == o: l.product.stock = l.product.stock - l.qty
+
+invariant shipped_at_most_once: all o in Order: count(c in dispatch where c.order == o) <= 1
+invariant shipped_means_dispatched: all o in Order: o.status == shipped implies any(c in dispatch where c.order == o)
+invariant dispatched_is_never_cancelled: all o in Order: o.status in [open, cancelled] implies not any(c in dispatch where c.order == o)
+invariant never_oversold: all p in Product: reserved(p) <= p.stock
+invariant stock_adds_up: all p in Product: p.stock + sum(l.qty for l in Line where l.product == p and l.order.status == shipped) == p.bought
+invariant one_line_per_product: all a in Line: count(b in Line where b.order == a.order and b.product == a.product) == 1

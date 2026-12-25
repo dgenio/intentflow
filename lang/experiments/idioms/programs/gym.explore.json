@@ -1,0 +1,41 @@
+{
+ "seed": [
+  {
+   "call": "enrol",
+   "args": {
+    "name": "ann"
+   }
+  },
+  {
+   "call": "add_lesson",
+   "args": {
+    "title": "yoga",
+    "seats": 1
+   }
+  },
+  {
+   "call": "top_up",
+   "args": {
+    "member": "Member-1",
+    "credits": 2
+   }
+  }
+ ],
+ "samples": {
+  "name": [
+   "bob"
+  ],
+  "title": [
+   "box"
+  ],
+  "seats": [
+   1
+  ],
+  "credits": [
+   1
+  ]
+ },
+ "bounds": {
+  "depth": 4
+ }
+}

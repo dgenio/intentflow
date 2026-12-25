@@ -1,0 +1,435 @@
+[
+ {
+  "name": "bad seats refused",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 0
+    },
+    "fails": "bad_seats"
+   },
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": -1
+    },
+    "fails": "bad_seats"
+   }
+  ]
+ },
+ {
+  "name": "sold out",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 2
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "fails": "sold_out"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 0
+    },
+    "fails": "bad_seats"
+   },
+   {
+    "op": "free",
+    "args": {
+     "show": "Show-1"
+    },
+    "returns": 0
+   }
+  ]
+ },
+ {
+  "name": "release frees seats",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 2
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "release",
+    "args": {
+     "booking": "Booking-1"
+    }
+   },
+   {
+    "op": "release",
+    "args": {
+     "booking": "Booking-1"
+    },
+    "fails": "bad_status"
+   },
+   {
+    "op": "free",
+    "args": {
+     "show": "Show-1"
+    },
+    "returns": 2
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 2
+    },
+    "returns": "Booking-2"
+   }
+  ]
+ },
+ {
+  "name": "buy ok sells, no second pay",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 2
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "ok"
+    ]
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "fails": "bad_status"
+   },
+   {
+    "op": "release",
+    "args": {
+     "booking": "Booking-1"
+    },
+    "fails": "bad_status"
+   }
+  ],
+  "expect": {
+   "Booking-1.status": "sold"
+  },
+  "applied": {
+   "pay": 1
+  }
+ },
+ {
+  "name": "buy bad amount",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 2
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 0
+    },
+    "fails": "bad_amount"
+   }
+  ],
+  "expect": {
+   "Booking-1.status": "held"
+  },
+  "applied": {
+   "pay": 0
+  }
+ },
+ {
+  "name": "declined returns to held",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 2
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "declined"
+    ]
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "ok"
+    ]
+   }
+  ],
+  "expect": {
+   "Booking-1.status": "sold"
+  },
+  "applied": {
+   "pay": 2
+  }
+ },
+ {
+  "name": "unknown lost then settle says held",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 1
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "unknown:lost"
+    ]
+   },
+   {
+    "op": "settle",
+    "args": {}
+   },
+   {
+    "op": "release",
+    "args": {
+     "booking": "Booking-1"
+    }
+   }
+  ],
+  "expect": {
+   "Booking-1.status": "released"
+  },
+  "applied": {
+   "pay": 0
+  }
+ },
+ {
+  "name": "unknown applied then settle sells",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 1
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "unknown:applied"
+    ]
+   },
+   {
+    "op": "settle",
+    "args": {}
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "fails": "bad_status"
+   },
+   {
+    "op": "release",
+    "args": {
+     "booking": "Booking-1"
+    },
+    "fails": "bad_status"
+   }
+  ],
+  "expect": {
+   "Booking-1.status": "sold"
+  },
+  "applied": {
+   "pay": 1
+  }
+ },
+ {
+  "name": "crash applied then settle sells",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 1
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "crash:applied"
+    ]
+   },
+   {
+    "op": "settle",
+    "args": {}
+   }
+  ],
+  "expect": {
+   "Booking-1.status": "sold"
+  },
+  "applied": {
+   "pay": 1
+  }
+ },
+ {
+  "name": "crash lost then settle held",
+  "steps": [
+   {
+    "op": "add_show",
+    "args": {
+     "title": "A",
+     "seats": 1
+    },
+    "returns": "Show-1"
+   },
+   {
+    "op": "book",
+    "args": {
+     "show": "Show-1",
+     "seats": 1
+    },
+    "returns": "Booking-1"
+   },
+   {
+    "op": "buy",
+    "args": {
+     "booking": "Booking-1",
+     "amount": 10
+    },
+    "effects": [
+     "crash:lost"
+    ]
+   },
+   {
+    "op": "settle",
+    "args": {}
+   }
+  ],
+  "expect": {
+   "Booking-1.status": "held"
+  },
+  "applied": {
+   "pay": 0
+  }
+ }
+]

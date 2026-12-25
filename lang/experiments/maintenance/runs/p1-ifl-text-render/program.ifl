@@ -1,0 +1,57 @@
+# render(template, values): fills {{ name | filter ... }} tags.
+# Filters: upper, trim, cut N (one space before N, N is decimal digits).
+
+fn is_digits(s: text) -> bool {
+  if len(s) == 0 { return false }
+  var i = 0
+  while i < len(s) {
+    if not contains("0123456789", slice(s, i, i + 1)) { return false }
+    i = i + 1
+  }
+  return true
+}
+
+fn apply_filter(v: text, f: text) -> text {
+  if f == "upper" { return upper(v) }
+  if f == "trim" { return trim(v) }
+  if starts_with(f, "cut ") {
+    let num = slice(f, 4, len(f))
+    if is_digits(num) {
+      let n = parse_int(num) else unknown_filter
+      return slice(v, 0, n)
+    }
+  }
+  fail unknown_filter
+}
+
+fn render_tag(tag: text, values: {text: text}) -> text {
+  let parts = split(tag, "|")
+  let value = values[trim(parts[0] ?? "")] else unknown_name
+  var v = value
+  var i = 1
+  while i < len(parts) {
+    v = apply_filter(v, trim(parts[i] ?? ""))
+    i = i + 1
+  }
+  return v
+}
+
+fn render(template: text, values: {text: text}) -> text {
+  var rest = template
+  var out = ""
+  var more = true
+  while more {
+    let opened = split(rest, "{{")
+    out = out + (opened[0] ?? "")
+    if len(opened) == 1 {
+      more = false
+    } else {
+      let after_open = join(slice(opened, 1, len(opened)), "{{")
+      let closed = split(after_open, "}}")
+      if len(closed) == 1 { fail open_tag }
+      out = out + render_tag(closed[0] ?? "", values)
+      rest = join(slice(closed, 1, len(closed)), "}}")
+    }
+  }
+  return out
+}

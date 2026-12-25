@@ -1,0 +1,48 @@
+# Conway's Game of Life on a text grid; cells outside the grid are dead.
+
+# Is the cell at (r, c) alive? Out-of-range rows and columns read as dead.
+fn is_live(grid: [text], r: int, c: int) -> bool {
+  let row = grid[r] ?? ""
+  return (row[c] ?? ".") == "#"
+}
+
+# Number of live neighbours (of 8) for the cell at (r, c).
+fn live_neighbours(grid: [text], r: int, c: int) -> int {
+  var n = 0
+  for dr in range(-1, 2) {
+    for dc in range(-1, 2) {
+      if (dr != 0 or dc != 0) and is_live(grid, r + dr, c + dc) {
+        n += 1
+      }
+    }
+  }
+  return n
+}
+
+# One generation: all cells change at once, since the old grid is only read.
+fn next_generation(grid: [text]) -> [text] {
+  var out: [text] = []
+  let width = len(grid[0] ?? "")
+  for r in range(0, len(grid)) {
+    var row = ""
+    for c in range(0, width) {
+      let alive = is_live(grid, r, c)
+      let n = live_neighbours(grid, r, c)
+      if (alive and (n == 2 or n == 3)) or (not alive and n == 3) {
+        row += "#"
+      } else {
+        row += "."
+      }
+    }
+    out = out + [row]
+  }
+  return out
+}
+
+fn life(grid: [text], steps: int) -> [text] {
+  var g = grid
+  for i in range(0, steps) {
+    g = next_generation(g)
+  }
+  return g
+}

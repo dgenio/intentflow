@@ -1,0 +1,60 @@
+# Conway's Game of Life on a text grid. '#' is live, '.' is dead;
+# cells outside the grid are dead.
+
+fn is_live(grid: [text], r: int, c: int) -> bool {
+  if r < 0 or r >= len(grid) {
+    return false
+  }
+  let row = grid[r] ?? ""
+  if c < 0 or c >= len(row) {
+    return false
+  }
+  return slice(row, c, c + 1) == "#"
+}
+
+fn live_neighbours(grid: [text], r: int, c: int) -> int {
+  var n = 0
+  for dr in range(-1, 2) {
+    for dc in range(-1, 2) {
+      if not (dr == 0 and dc == 0) {
+        if is_live(grid, r + dr, c + dc) {
+          n = n + 1
+        }
+      }
+    }
+  }
+  return n
+}
+
+fn next_cell(grid: [text], r: int, c: int) -> bool {
+  let n = live_neighbours(grid, r, c)
+  if is_live(grid, r, c) {
+    return n == 2 or n == 3
+  }
+  return n == 3
+}
+
+fn next_row(grid: [text], r: int, width: int) -> text {
+  var s = ""
+  for c in range(0, width) {
+    if next_cell(grid, r, c) {
+      s = s + "#"
+    } else {
+      s = s + "."
+    }
+  }
+  return s
+}
+
+fn life_step(grid: [text]) -> [text] {
+  let width = len(grid[0] ?? "")
+  return [next_row(grid, r, width) for r in range(0, len(grid))]
+}
+
+fn life(grid: [text], steps: int) -> [text] {
+  var g = grid
+  for i in range(0, steps) {
+    g = life_step(g)
+  }
+  return g
+}

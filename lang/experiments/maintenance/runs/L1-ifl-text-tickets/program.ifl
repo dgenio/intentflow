@@ -1,0 +1,76 @@
+enum Status { held, paying, sold, released }
+
+table Show {
+  title: text
+  seats: int
+}
+
+table Booking {
+  show: ref Show
+  seats: int
+  status: Status = held
+  attempt: int = 0        # which buy is the latest; an older answer must not undo a newer one
+  flow status: held -> paying, held -> released, paying -> sold, paying -> held
+}
+
+effect pay(booking: ref Booking, amount: int) -> ok | declined
+
+fn free(show: ref Show) -> int {
+  return show.seats - sum(b.seats for b in Booking where b.show == show and b.status != released)
+}
+
+fn paid(booking: ref Booking) -> bool {
+  return any(p in pay where p.booking == booking)
+}
+
+operation add_show(title: text, seats: int) -> ref Show {
+  require seats > 0 else bad_seats
+  let s = insert Show { title: title, seats: seats }
+  return s
+}
+
+operation book(show: ref Show, seats: int) -> ref Booking {
+  require seats > 0 else bad_seats
+  require free(show) >= seats else sold_out
+  let b = insert Booking { show: show, seats: seats }
+  return b
+}
+
+operation buy(booking: ref Booking, amount: int) can pay {
+  require booking.status == held else bad_status
+  require amount > 0 else bad_amount
+  booking.status = paying
+  booking.attempt += 1
+  let mine = booking.attempt
+  perform pay(booking: booking, amount: amount) {
+    ok { booking.status = sold }
+    declined {
+      # settle() may have run meanwhile, and the booking been released or bought again.
+      if booking.status == paying and booking.attempt == mine {
+        booking.status = held
+      }
+    }
+    unknown { }
+  }
+}
+
+operation release(booking: ref Booking) {
+  require booking.status == held else bad_status
+  booking.status = released
+}
+
+# `pay` lists the calls that did take money: this is what the provider knows.
+operation settle() {
+  for b in Booking where b.status == paying {
+    if paid(b) {
+      b.status = sold
+    } else {
+      b.status = held
+    }
+  }
+}
+
+invariant not_oversold: all s in Show: free(s) >= 0
+invariant paid_once: all b in Booking: count(p in pay where p.booking == b) <= 1
+invariant paid_is_kept: all p in pay: p.booking.status == paying or p.booking.status == sold
+invariant sold_is_paid: all b in Booking: b.status == sold implies paid(b)

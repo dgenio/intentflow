@@ -1,0 +1,419 @@
+{
+ "enums": {
+  "BookingStatus": {
+   "variants": {
+    "held": {},
+    "paying": {},
+    "sold": {},
+    "released": {}
+   },
+   "id": "d1"
+  }
+ },
+ "records": {},
+ "tables": {
+  "Show": {
+   "fields": {
+    "title": {
+     "type": "text"
+    },
+    "seats": {
+     "type": "int"
+    }
+   },
+   "id": "d2"
+  },
+  "Booking": {
+   "fields": {
+    "show": {
+     "type": "ref Show"
+    },
+    "seats": {
+     "type": "int"
+    },
+    "status": {
+     "type": "BookingStatus",
+     "default": "held"
+    },
+    "inflight": {
+     "type": "bool",
+     "default": "false"
+    },
+    "paid": {
+     "type": "bool",
+     "default": "false"
+    }
+   },
+   "flows": {
+    "status": [
+     [
+      "held",
+      "paying"
+     ],
+     [
+      "paying",
+      "sold"
+     ],
+     [
+      "paying",
+      "held"
+     ],
+     [
+      "held",
+      "released"
+     ]
+    ]
+   },
+   "id": "d3"
+  }
+ },
+ "effects": {
+  "pay": {
+   "params": {
+    "booking": "ref Booking",
+    "amount": "int"
+   },
+   "outcomes": [
+    "ok",
+    "declined"
+   ],
+   "id": "d4"
+  },
+  "check_paid": {
+   "params": {
+    "booking": "ref Booking"
+   },
+   "outcomes": [
+    "ok",
+    "not_taken"
+   ],
+   "id": "d5"
+  }
+ },
+ "functions": {
+  "free": {
+   "params": {
+    "show": "ref Show"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "show.seats - sum(b.seats for b in Booking where b.show == show and b.status != released)",
+     "id": "s1"
+    }
+   ],
+   "id": "d6",
+   "last": 1
+  }
+ },
+ "operations": {
+  "add_show": {
+   "params": {
+    "title": "text",
+    "seats": "int"
+   },
+   "returns": "ref Show",
+   "body": [
+    {
+     "do": "require",
+     "cond": "seats > 0",
+     "else": "bad_seats",
+     "id": "s1"
+    },
+    {
+     "do": "insert",
+     "table": "Show",
+     "values": {
+      "title": "title",
+      "seats": "seats"
+     },
+     "name": "s",
+     "id": "s2"
+    },
+    {
+     "do": "return",
+     "value": "s",
+     "id": "s3"
+    }
+   ],
+   "id": "d7",
+   "last": 3
+  },
+  "book": {
+   "params": {
+    "show": "ref Show",
+    "seats": "int"
+   },
+   "returns": "ref Booking",
+   "body": [
+    {
+     "do": "require",
+     "cond": "seats > 0",
+     "else": "bad_seats",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "free(show) >= seats",
+     "else": "sold_out",
+     "id": "s2"
+    },
+    {
+     "do": "insert",
+     "table": "Booking",
+     "values": {
+      "show": "show",
+      "seats": "seats"
+     },
+     "name": "b",
+     "id": "s3"
+    },
+    {
+     "do": "return",
+     "value": "b",
+     "id": "s4"
+    }
+   ],
+   "id": "d8",
+   "last": 4
+  },
+  "release": {
+   "params": {
+    "booking": "ref Booking"
+   },
+   "body": [
+    {
+     "do": "require",
+     "cond": "booking.status == held",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "set",
+     "row": "booking",
+     "field": "status",
+     "value": "released",
+     "id": "s2"
+    }
+   ],
+   "id": "d9",
+   "last": 2
+  },
+  "buy": {
+   "params": {
+    "booking": "ref Booking",
+    "amount": "int"
+   },
+   "can": [
+    "pay"
+   ],
+   "body": [
+    {
+     "do": "require",
+     "cond": "booking.status == held",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "amount > 0",
+     "else": "bad_amount",
+     "id": "s2"
+    },
+    {
+     "do": "set",
+     "row": "booking",
+     "field": "status",
+     "value": "paying",
+     "id": "s3"
+    },
+    {
+     "do": "set",
+     "row": "booking",
+     "field": "inflight",
+     "value": "true",
+     "id": "s4"
+    },
+    {
+     "do": "perform",
+     "effect": "pay",
+     "args": {
+      "booking": "booking",
+      "amount": "amount"
+     },
+     "cases": [
+      {
+       "case": "ok",
+       "body": [
+        {
+         "do": "set",
+         "row": "booking",
+         "field": "status",
+         "value": "sold",
+         "id": "s6"
+        },
+        {
+         "do": "set",
+         "row": "booking",
+         "field": "paid",
+         "value": "true",
+         "id": "s7"
+        },
+        {
+         "do": "set",
+         "row": "booking",
+         "field": "inflight",
+         "value": "false",
+         "id": "s8"
+        }
+       ]
+      },
+      {
+       "case": "declined",
+       "body": [
+        {
+         "do": "set",
+         "row": "booking",
+         "field": "status",
+         "value": "held",
+         "id": "s9"
+        },
+        {
+         "do": "set",
+         "row": "booking",
+         "field": "inflight",
+         "value": "false",
+         "id": "s10"
+        }
+       ]
+      },
+      {
+       "case": "unknown",
+       "body": [
+        {
+         "do": "set",
+         "row": "booking",
+         "field": "inflight",
+         "value": "false",
+         "id": "s11"
+        }
+       ]
+      }
+     ],
+     "id": "s5"
+    }
+   ],
+   "id": "d10",
+   "last": 11
+  },
+  "settle": {
+   "params": {},
+   "can": [
+    "check_paid"
+   ],
+   "body": [
+    {
+     "do": "for",
+     "name": "b",
+     "source": "Booking",
+     "where": "b.status == paying and not b.inflight",
+     "body": [
+      {
+       "do": "set",
+       "row": "b",
+       "field": "inflight",
+       "value": "true",
+       "id": "s2"
+      },
+      {
+       "do": "perform",
+       "effect": "check_paid",
+       "args": {
+        "booking": "b"
+       },
+       "cases": [
+        {
+         "case": "ok",
+         "body": [
+          {
+           "do": "set",
+           "row": "b",
+           "field": "status",
+           "value": "sold",
+           "id": "s4"
+          },
+          {
+           "do": "set",
+           "row": "b",
+           "field": "paid",
+           "value": "true",
+           "id": "s5"
+          },
+          {
+           "do": "set",
+           "row": "b",
+           "field": "inflight",
+           "value": "false",
+           "id": "s6"
+          }
+         ]
+        },
+        {
+         "case": "not_taken",
+         "body": [
+          {
+           "do": "set",
+           "row": "b",
+           "field": "status",
+           "value": "held",
+           "id": "s7"
+          },
+          {
+           "do": "set",
+           "row": "b",
+           "field": "inflight",
+           "value": "false",
+           "id": "s8"
+          }
+         ]
+        },
+        {
+         "case": "unknown",
+         "body": [
+          {
+           "do": "set",
+           "row": "b",
+           "field": "inflight",
+           "value": "false",
+           "id": "s9"
+          }
+         ]
+        }
+       ],
+       "id": "s3"
+      }
+     ],
+     "id": "s1"
+    }
+   ],
+   "id": "d11",
+   "last": 9
+  }
+ },
+ "invariants": {
+  "seats_fit": {
+   "expr": "all s in Show: sum(b.seats for b in Booking where b.show == s and b.status != released) <= s.seats",
+   "id": "d12"
+  },
+  "paid_is_sold": {
+   "expr": "all b in Booking: not b.paid or b.status == sold",
+   "id": "d13"
+  },
+  "inflight_is_paying": {
+   "expr": "all b in Booking: not b.inflight or b.status == paying",
+   "id": "d14"
+  }
+ },
+ "last": 14
+}

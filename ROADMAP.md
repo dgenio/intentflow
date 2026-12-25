@@ -4,7 +4,12 @@ This file is the canonical roadmap source for IntentFlow.
 
 The roadmap sections in the README and `docs/architecture.md` intentionally link here to avoid drift across multiple copies.
 
-IntentFlow is currently split into:
+IntentFlow has two tracks with separate code and separate gates ([ADR 0003](docs/adr/0003-ai-native-language-track.md)):
+
+- **action assurance** (`intentflow/`, `evaluation/`), which the rest of this file is about;
+- **a language for AI agents** (`lang/`), see [below](#the-language-track).
+
+The first track is currently split into:
 
 - **v0:** legacy/experimental implementation, frozen except for bounded correctness, security, reliability, packaging, and honesty fixes;
 - **v1:** an incubation/research programme testing whether portable action assurance adds material value beyond a strong policy + signed-attestation baseline.
@@ -247,3 +252,23 @@ Until the category kill gate passes, active v1 work is limited to:
 Second verifier, Lean, `.iflow v1`, workflow expansion, context/calibration work, compiler optimization, and broad launch/standards positioning remain blocked.
 
 This roadmap treats **discovering that IntentFlow should be smaller—or should not exist as a new protocol—as a successful incubation result**.
+
+## The language track
+
+The project began as a new programming language and left that idea in 2026 without testing it
+([how that happened](docs/history/founding-vision.md)). `lang/` tests it now: do agents change
+programs more correctly or more cheaply in a language made for them than in Python with equal tools and checks?
+
+So far they do not. The results, with all runs, are in [`lang/README.md`](lang/README.md). What did help works in
+Python too: declared effects that can get lost, and an explorer that tries every short sequence of calls.
+
+What comes next follows from the results and not from a list of features:
+
+1. grow the checks, which no notation replaces, and find out whether agents can do that themselves;
+2. test below the language: machines, encodings and small models that learn a notation from nothing;
+3. ask people outside the project to attack the results ([`lang/EVALUATE.md`](lang/EVALUATE.md));
+4. archive the notation if it gains nothing, and keep what works as a library.
+
+The open work is in [`lang/BACKLOG.md`](lang/BACKLOG.md), as issues with a place to start.
+
+Results in one track are not evidence for the other.

@@ -1,0 +1,46 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "order_tasks",
+    "args": {
+     "needs": {
+      "wear shoes": [
+       "wear socks"
+      ],
+      "leave": [
+       "wear shoes",
+       "take keys"
+      ]
+     }
+    },
+    "returns": [
+     "take keys",
+     "wear socks",
+     "wear shoes",
+     "leave"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "order_tasks",
+    "args": {
+     "needs": {
+      "a": [
+       "b"
+      ],
+      "b": [
+       "a"
+      ]
+     }
+    },
+    "fails": "cycle"
+   }
+  ]
+ }
+]

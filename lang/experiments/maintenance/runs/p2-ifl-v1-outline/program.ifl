@@ -1,0 +1,29 @@
+fn outline(lines: [text]) -> [text] {
+  var out: {int: text} = {}
+  var cnt: {int: int} = {}
+  var num: {int: text} = {}
+  var prev = -1
+  for i in range(0, len(lines)) {
+    let ln = lines[i] ?? ""
+    let parts = split(ln, " ")
+    let n = len(parts)
+    var k = 0
+    while k < n and (parts[k] ?? "x") == "" {
+      k = k + 1
+    }
+    let spaces = if k == n then n - 1 else k
+    let level = spaces / 2
+    if spaces % 2 != 0 or level > prev + 1 {
+      fail bad_indent
+    }
+    let count = (cnt[level] ?? 0) + 1
+    cnt = put(cnt, level, count)
+    cnt = put(cnt, level + 1, 0)
+    let body = if k == n then "" else join(slice(parts, k, n), " ")
+    let full = if level == 0 then str(count) else (num[level - 1] ?? "") + "." + str(count)
+    num = put(num, level, full)
+    out = put(out, i, full + " " + body)
+    prev = level
+  }
+  return [out[i] ?? "" for i in range(0, len(lines))]
+}

@@ -1,0 +1,35 @@
+# Breaks text into lines of at most `width` characters.
+# Words are split on any white space and joined by single spaces.
+# A word longer than `width` starts on a line of its own and is cut into
+# pieces of `width` characters; the remainder is treated as an ordinary word.
+fn wrap(source: text, width: int) -> [text] {
+  var lines: [text] = []
+  var cur = ""
+  for w in words(source) {
+    if len(w) > width {
+      if cur != "" {
+        lines = lines + [cur]
+        cur = ""
+      }
+      var rest = w
+      while len(rest) > width {
+        lines = lines + [slice(rest, 0, width)]
+        rest = slice(rest, width, len(rest))
+      }
+      if rest != "" {
+        cur = rest
+      }
+    } else if cur == "" {
+      cur = w
+    } else if len(cur) + 1 + len(w) <= width {
+      cur = cur + " " + w
+    } else {
+      lines = lines + [cur]
+      cur = w
+    }
+  }
+  if cur != "" {
+    lines = lines + [cur]
+  }
+  return lines
+}

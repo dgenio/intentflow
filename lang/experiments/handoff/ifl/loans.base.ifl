@@ -1,0 +1,34 @@
+# A library lends copies of books.
+table Member { name: text }
+
+table Book { title: text, copies: int }
+
+table Loan { member: ref Member, book: ref Book, open: bool = true }
+
+# Copies that are in the house.
+fn free(book: ref Book) -> int {
+  return book.copies - count(l in Loan where l.book == book and l.open)
+}
+
+operation enrol(name: text) -> ref Member {
+  require trim(name) != "" else bad_name
+  return insert Member { name: name }
+}
+
+operation add_book(title: text, copies: int) -> ref Book {
+  require copies > 0 else bad_number
+  return insert Book { title: title, copies: copies }
+}
+
+operation lend(member: ref Member, book: ref Book) -> ref Loan {
+  require not any(l in Loan where l.member == member and l.book == book and l.open) else has_it
+  require free(book) > 0 else none_left
+  return insert Loan { member: member, book: book }
+}
+
+operation give_back(loan: ref Loan) {
+  require loan.open else already_back
+  loan.open = false
+}
+
+invariant copies_exist: all b in Book: free(b) >= 0

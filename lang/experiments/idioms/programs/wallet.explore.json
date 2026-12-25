@@ -1,0 +1,35 @@
+{
+ "seed": [
+  {
+   "call": "open_account",
+   "args": {
+    "owner": "ann"
+   }
+  },
+  {
+   "call": "open_account",
+   "args": {
+    "owner": "bob"
+   }
+  },
+  {
+   "call": "deposit",
+   "args": {
+    "account": "Account-1",
+    "amount": 300
+   }
+  }
+ ],
+ "samples": {
+  "owner": [
+   "cas"
+  ],
+  "amount": [
+   20,
+   200
+  ]
+ },
+ "bounds": {
+  "depth": 4
+ }
+}

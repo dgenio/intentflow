@@ -1,0 +1,41 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "outline",
+    "args": {
+     "lines": [
+      "a",
+      "  b",
+      "  c",
+      "d",
+      "  e"
+     ]
+    },
+    "returns": [
+     "1 a",
+     "1.1 b",
+     "1.2 c",
+     "2 d",
+     "2.1 e"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "outline",
+    "args": {
+     "lines": [
+      "a",
+      "    b"
+     ]
+    },
+    "fails": "bad_indent"
+   }
+  ]
+ }
+]

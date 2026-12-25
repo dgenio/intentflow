@@ -1,0 +1,8 @@
+{
+ "seed": [
+  {"call": "register", "args": {"email": "a@x"}},
+  {"call": "create_payment", "args": {"customer": "Customer-1", "order": "o1", "amount": 5}}
+ ],
+ "samples": {"email": ["b@x"], "order": ["o1", "o2"], "amount": [3, 5, 10], "reason": ["r"]},
+ "bounds": {"depth": 4}
+}

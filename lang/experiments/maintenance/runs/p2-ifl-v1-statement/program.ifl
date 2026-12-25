@@ -1,0 +1,49 @@
+# Monthly-statement summary: parses "date category amount" lines and sums
+# the amounts per category.
+
+record Total { category: text, amount: int }
+record Report { totals: [Total], bad_line: int? }
+
+# The amount is a whole number with an optional leading "-". parse_int also
+# accepts a leading "+", which is not part of the format, so it is rejected here.
+fn amount_of(token: text) -> int? {
+  if starts_with(token, "+") {
+    return none
+  }
+  return parse_int(token)
+}
+
+# Orders totals by amount, then by category (both ascending). Categories are
+# distinct, so each total has a distinct rank and the sort needs no stability.
+fn ahead(a: Total, b: Total) -> bool {
+  return a.amount < b.amount or (a.amount == b.amount and a.category < b.category)
+}
+
+fn sorted_totals(ts: [Total]) -> [Total] {
+  return [t for t in ts by count(u in ts where ahead(u, t))]
+}
+
+fn statement(source: text) -> Report {
+  var sums: {text: int} = {}
+  var line_no = 0
+  for raw in split(source, "\n") {
+    line_no = line_no + 1
+    let parts = words(raw)
+    if len(parts) != 0 {
+      if len(parts) != 3 {
+        return Report { totals: [], bad_line: line_no }
+      }
+      match amount_of(parts[2] ?? "") {
+        some(a) {
+          let category = parts[1] ?? ""
+          sums = put(sums, category, (sums[category] ?? 0) + a)
+        }
+        none {
+          return Report { totals: [], bad_line: line_no }
+        }
+      }
+    }
+  }
+  let totals = [Total { category: k, amount: sums[k] ?? 0 } for k in keys(sums)]
+  return Report { totals: sorted_totals(totals), bad_line: none }
+}

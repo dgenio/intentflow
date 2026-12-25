@@ -1,0 +1,723 @@
+{
+ "enums": {
+  "PaymentStatus": {
+   "variants": {
+    "created": {},
+    "capturing": {},
+    "captured": {},
+    "failed": {},
+    "cancelled": {}
+   },
+   "id": "d1"
+  },
+  "TransferStatus": {
+   "variants": {
+    "sending": {},
+    "sent": {},
+    "rejected": {}
+   },
+   "id": "d2"
+  }
+ },
+ "records": {},
+ "tables": {
+  "Customer": {
+   "fields": {
+    "email": {
+     "type": "text"
+    },
+    "blocked": {
+     "type": "bool",
+     "default": "false"
+    }
+   },
+   "id": "d3"
+  },
+  "Payment": {
+   "doc": "A customer's payment for one order.",
+   "fields": {
+    "customer": {
+     "type": "ref Customer"
+    },
+    "order": {
+     "type": "text"
+    },
+    "amount": {
+     "type": "int"
+    },
+    "status": {
+     "type": "PaymentStatus",
+     "default": "created"
+    }
+   },
+   "flows": {
+    "status": [
+     [
+      "created",
+      "capturing"
+     ],
+     [
+      "created",
+      "cancelled"
+     ],
+     [
+      "capturing",
+      "captured"
+     ],
+     [
+      "capturing",
+      "failed"
+     ]
+    ]
+   },
+   "id": "d4"
+  },
+  "Refund": {
+   "doc": "Money going back to a customer.",
+   "fields": {
+    "payment": {
+     "type": "ref Payment"
+    },
+    "amount": {
+     "type": "int"
+    },
+    "reason": {
+     "type": "text"
+    },
+    "status": {
+     "type": "TransferStatus",
+     "default": "sending"
+    }
+   },
+   "flows": {
+    "status": [
+     [
+      "sending",
+      "sent"
+     ],
+     [
+      "sending",
+      "rejected"
+     ]
+    ]
+   },
+   "id": "d5"
+  },
+  "Payout": {
+   "doc": "Money going to the shop's own bank account.",
+   "fields": {
+    "amount": {
+     "type": "int"
+    },
+    "status": {
+     "type": "TransferStatus",
+     "default": "sending"
+    }
+   },
+   "flows": {
+    "status": [
+     [
+      "sending",
+      "sent"
+     ],
+     [
+      "sending",
+      "rejected"
+     ]
+    ]
+   },
+   "id": "d6"
+  }
+ },
+ "effects": {
+  "charge": {
+   "doc": "Takes money from the customer. The provider does not deduplicate requests.",
+   "params": {
+    "payment": "ref Payment",
+    "amount": "int"
+   },
+   "outcomes": [
+    "ok",
+    "declined"
+   ],
+   "id": "d7"
+  },
+  "repay": {
+   "doc": "Returns money to the customer. Not deduplicated either.",
+   "params": {
+    "refund": "ref Refund",
+    "amount": "int"
+   },
+   "outcomes": [
+    "ok",
+    "declined"
+   ],
+   "id": "d8"
+  },
+  "transfer": {
+   "doc": "Sends money to the shop's bank. Not deduplicated either.",
+   "params": {
+    "payout": "ref Payout",
+    "amount": "int"
+   },
+   "outcomes": [
+    "ok",
+    "declined"
+   ],
+   "id": "d9"
+  }
+ },
+ "functions": {
+  "refunded": {
+   "doc": "Refunded or being refunded.",
+   "params": {
+    "payment": "ref Payment"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "sum(r.amount for r in Refund where r.payment == payment and r.status != rejected)",
+     "id": "s1"
+    }
+   ],
+   "id": "d10",
+   "last": 1
+  },
+  "refundable": {
+   "params": {
+    "payment": "ref Payment"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "if payment.status == captured then payment.amount - refunded(payment) else 0",
+     "id": "s1"
+    }
+   ],
+   "id": "d11",
+   "last": 1
+  },
+  "balance": {
+   "doc": "What the shop still holds: captured, minus refunds and payouts, sent or under way.",
+   "params": {},
+   "returns": "int",
+   "body": [
+    {
+     "do": "let",
+     "name": "taken",
+     "value": "sum(p.amount for p in Payment where p.status == captured)",
+     "id": "s1"
+    },
+    {
+     "do": "let",
+     "name": "given_back",
+     "value": "sum(refunded(p) for p in Payment)",
+     "id": "s2"
+    },
+    {
+     "do": "let",
+     "name": "paid_out",
+     "value": "sum(o.amount for o in Payout where o.status != rejected)",
+     "id": "s3"
+    },
+    {
+     "do": "return",
+     "value": "taken - given_back - paid_out",
+     "id": "s4"
+    }
+   ],
+   "id": "d12",
+   "last": 4
+  },
+  "spent": {
+   "doc": "What a customer has spent: captured payments minus refunds.",
+   "params": {
+    "customer": "ref Customer"
+   },
+   "returns": "int",
+   "body": [
+    {
+     "do": "return",
+     "value": "sum(p.amount - refunded(p) for p in Payment where p.customer == customer and p.status == captured)",
+     "id": "s1"
+    }
+   ],
+   "id": "d13",
+   "last": 1
+  }
+ },
+ "operations": {
+  "register": {
+   "params": {
+    "email": "text"
+   },
+   "returns": "ref Customer",
+   "body": [
+    {
+     "do": "require",
+     "cond": "contains(email, \"@\")",
+     "else": "bad_email",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "not any(c in Customer where c.email == email)",
+     "else": "email_taken",
+     "id": "s2"
+    },
+    {
+     "do": "insert",
+     "table": "Customer",
+     "values": {
+      "email": "email"
+     },
+     "name": "c",
+     "id": "s3"
+    },
+    {
+     "do": "return",
+     "value": "c",
+     "id": "s4"
+    }
+   ],
+   "id": "d14",
+   "last": 4
+  },
+  "block": {
+   "params": {
+    "customer": "ref Customer"
+   },
+   "body": [
+    {
+     "do": "set",
+     "row": "customer",
+     "field": "blocked",
+     "value": "true",
+     "id": "s1"
+    }
+   ],
+   "id": "d15",
+   "last": 1
+  },
+  "create_payment": {
+   "doc": "Starts a payment. Asking again for the same order returns the same payment.",
+   "params": {
+    "customer": "ref Customer",
+    "order": "text",
+    "amount": "int"
+   },
+   "returns": "ref Payment",
+   "body": [
+    {
+     "do": "require",
+     "cond": "amount > 0",
+     "else": "bad_amount",
+     "id": "s1"
+    },
+    {
+     "do": "match",
+     "value": "find(p in Payment where p.order == order)",
+     "cases": [
+      {
+       "case": "some",
+       "binds": [
+        "p"
+       ],
+       "body": [
+        {
+         "do": "require",
+         "cond": "p.customer == customer and p.amount == amount",
+         "else": "order_conflict",
+         "id": "s3"
+        },
+        {
+         "do": "return",
+         "value": "p",
+         "id": "s4"
+        }
+       ]
+      },
+      {
+       "case": "none",
+       "body": [
+        {
+         "do": "require",
+         "cond": "not customer.blocked",
+         "else": "customer_blocked",
+         "id": "s5"
+        },
+        {
+         "do": "insert",
+         "table": "Payment",
+         "values": {
+          "customer": "customer",
+          "order": "order",
+          "amount": "amount"
+         },
+         "name": "p",
+         "id": "s6"
+        },
+        {
+         "do": "return",
+         "value": "p",
+         "id": "s7"
+        }
+       ]
+      }
+     ],
+     "id": "s2"
+    }
+   ],
+   "id": "d16",
+   "last": 7
+  },
+  "cancel": {
+   "params": {
+    "payment": "ref Payment"
+   },
+   "body": [
+    {
+     "do": "require",
+     "cond": "payment.status == created",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "set",
+     "row": "payment",
+     "field": "status",
+     "value": "cancelled",
+     "id": "s2"
+    }
+   ],
+   "id": "d17",
+   "last": 2
+  },
+  "capture": {
+   "params": {
+    "payment": "ref Payment"
+   },
+   "can": [
+    "charge"
+   ],
+   "body": [
+    {
+     "do": "require",
+     "cond": "payment.status == created",
+     "else": "bad_status",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "not payment.customer.blocked",
+     "else": "customer_blocked",
+     "id": "s2"
+    },
+    {
+     "do": "set",
+     "row": "payment",
+     "field": "status",
+     "value": "capturing",
+     "note": "Recorded before the charge, so a crash or a second call cannot charge again.",
+     "id": "s3"
+    },
+    {
+     "do": "perform",
+     "effect": "charge",
+     "args": {
+      "payment": "payment",
+      "amount": "payment.amount"
+     },
+     "cases": [
+      {
+       "case": "ok",
+       "body": [
+        {
+         "do": "set",
+         "row": "payment",
+         "field": "status",
+         "value": "captured",
+         "id": "s5"
+        }
+       ]
+      },
+      {
+       "case": "declined",
+       "body": [
+        {
+         "do": "set",
+         "row": "payment",
+         "field": "status",
+         "value": "failed",
+         "id": "s6"
+        }
+       ]
+      },
+      {
+       "case": "unknown",
+       "body": []
+      }
+     ],
+     "id": "s4"
+    }
+   ],
+   "id": "d18",
+   "last": 6
+  },
+  "refund": {
+   "params": {
+    "payment": "ref Payment",
+    "amount": "int",
+    "reason": "text"
+   },
+   "returns": "ref Refund",
+   "can": [
+    "repay"
+   ],
+   "body": [
+    {
+     "do": "require",
+     "cond": "amount > 0",
+     "else": "bad_amount",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "amount <= refundable(payment)",
+     "else": "too_much",
+     "id": "s2"
+    },
+    {
+     "do": "require",
+     "cond": "amount <= balance()",
+     "else": "low_balance",
+     "id": "s3"
+    },
+    {
+     "do": "insert",
+     "table": "Refund",
+     "values": {
+      "payment": "payment",
+      "amount": "amount",
+      "reason": "reason"
+     },
+     "name": "r",
+     "id": "s4"
+    },
+    {
+     "do": "perform",
+     "effect": "repay",
+     "args": {
+      "refund": "r",
+      "amount": "amount"
+     },
+     "cases": [
+      {
+       "case": "ok",
+       "body": [
+        {
+         "do": "set",
+         "row": "r",
+         "field": "status",
+         "value": "sent",
+         "id": "s6"
+        }
+       ]
+      },
+      {
+       "case": "declined",
+       "body": [
+        {
+         "do": "set",
+         "row": "r",
+         "field": "status",
+         "value": "rejected",
+         "id": "s8"
+        }
+       ]
+      },
+      {
+       "case": "unknown",
+       "body": []
+      }
+     ],
+     "id": "s5"
+    },
+    {
+     "do": "return",
+     "value": "r",
+     "id": "s7"
+    }
+   ],
+   "id": "d19",
+   "last": 8
+  },
+  "pay_out": {
+   "params": {
+    "amount": "int"
+   },
+   "returns": "ref Payout",
+   "can": [
+    "transfer"
+   ],
+   "body": [
+    {
+     "do": "require",
+     "cond": "amount > 0",
+     "else": "bad_amount",
+     "id": "s1"
+    },
+    {
+     "do": "require",
+     "cond": "amount <= balance()",
+     "else": "too_much",
+     "id": "s2"
+    },
+    {
+     "do": "insert",
+     "table": "Payout",
+     "values": {
+      "amount": "amount"
+     },
+     "name": "o",
+     "id": "s3"
+    },
+    {
+     "do": "perform",
+     "effect": "transfer",
+     "args": {
+      "payout": "o",
+      "amount": "amount"
+     },
+     "cases": [
+      {
+       "case": "ok",
+       "body": [
+        {
+         "do": "set",
+         "row": "o",
+         "field": "status",
+         "value": "sent",
+         "id": "s5"
+        }
+       ]
+      },
+      {
+       "case": "declined",
+       "body": [
+        {
+         "do": "set",
+         "row": "o",
+         "field": "status",
+         "value": "rejected",
+         "id": "s7"
+        }
+       ]
+      },
+      {
+       "case": "unknown",
+       "body": []
+      }
+     ],
+     "id": "s4"
+    },
+    {
+     "do": "return",
+     "value": "o",
+     "id": "s6"
+    }
+   ],
+   "id": "d20",
+   "last": 7
+  },
+  "reconcile": {
+   "doc": "Settles what was interrupted, by asking the providers what they applied.",
+   "params": {},
+   "body": [
+    {
+     "do": "for",
+     "name": "p",
+     "source": "Payment",
+     "where": "p.status == capturing",
+     "body": [
+      {
+       "do": "set",
+       "row": "p",
+       "field": "status",
+       "value": "if any(c in charge where c.payment == p) then captured else failed",
+       "id": "s2"
+      }
+     ],
+     "id": "s1"
+    },
+    {
+     "do": "for",
+     "name": "r",
+     "source": "Refund",
+     "where": "r.status == sending",
+     "body": [
+      {
+       "do": "set",
+       "row": "r",
+       "field": "status",
+       "value": "if any(c in repay where c.refund == r) then sent else rejected",
+       "id": "s4"
+      }
+     ],
+     "id": "s3"
+    },
+    {
+     "do": "for",
+     "name": "o",
+     "source": "Payout",
+     "where": "o.status == sending",
+     "body": [
+      {
+       "do": "set",
+       "row": "o",
+       "field": "status",
+       "value": "if any(c in transfer where c.payout == o) then sent else rejected",
+       "id": "s6"
+      }
+     ],
+     "id": "s5"
+    }
+   ],
+   "id": "d21",
+   "last": 6
+  }
+ },
+ "invariants": {
+  "charged_at_most_once": {
+   "expr": "all p in Payment: count(c in charge where c.payment == p) <= 1",
+   "id": "d22"
+  },
+  "charged_the_right_amount": {
+   "expr": "all c in charge: c.amount == c.payment.amount",
+   "id": "d23"
+  },
+  "captured_means_charged": {
+   "expr": "all p in Payment: p.status == captured implies any(c in charge where c.payment == p)",
+   "id": "d24"
+  },
+  "failed_means_not_charged": {
+   "expr": "all p in Payment: p.status in [failed, cancelled] implies not any(c in charge where c.payment == p)",
+   "id": "d25"
+  },
+  "one_payment_per_order": {
+   "expr": "all p in Payment: count(q in Payment where q.order == p.order) == 1",
+   "id": "d26"
+  },
+  "refunds_within_payment": {
+   "expr": "all p in Payment: sum(c.amount for c in repay where c.refund.payment == p) <= p.amount",
+   "id": "d27"
+  },
+  "never_pays_out_more_than_it_took": {
+   "expr": "sum(c.amount for c in transfer) + sum(c.amount for c in repay) <= sum(c.amount for c in charge)",
+   "id": "d28"
+  }
+ },
+ "last": 28
+}

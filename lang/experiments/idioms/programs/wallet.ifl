@@ -1,0 +1,67 @@
+# Wallets: people send each other money. Large amounts wait for a check.
+enum TransferStatus { done, held, reversed }
+
+table Account { owner: text, balance: int = 0, frozen: bool = false }
+
+table Transfer {
+  payer: ref Account
+  payee: ref Account
+  amount: int
+  status: TransferStatus = done
+  flow status: held -> done, held -> reversed, done -> reversed
+}
+
+operation open_account(owner: text) -> ref Account {
+  require trim(owner) != "" else bad_owner
+  let added = insert Account { owner: owner }
+  return added
+}
+
+# Returns the new balance.
+operation deposit(account: ref Account, amount: int) -> int {
+  require amount > 0 else bad_amount
+  account.balance += amount
+  return account.balance
+}
+
+# Above 100 the payee gets the money only once somebody has checked it.
+operation send(payer: ref Account, payee: ref Account, amount: int) -> ref Transfer {
+  require amount > 0 else bad_amount
+  require not payer.frozen else frozen
+  require payer.balance >= amount else too_little
+  payer.balance -= amount
+  if amount > 100 {
+    let added = insert Transfer { payer: payer, payee: payee, amount: amount, status: held }
+    return added
+  }
+  payee.balance += amount
+  let added = insert Transfer { payer: payer, payee: payee, amount: amount }
+  return added
+}
+
+operation approve(transfer: ref Transfer) {
+  require transfer.status == held else bad_status
+  transfer.status = done
+  transfer.payee.balance += transfer.amount
+}
+
+operation reverse_transfer(transfer: ref Transfer) {
+  require transfer.status != reversed else bad_status
+  if transfer.status == done {
+    require transfer.payee.balance >= transfer.amount else too_little
+    transfer.payee.balance -= transfer.amount
+  }
+  transfer.status = reversed
+  transfer.payer.balance += transfer.amount
+}
+
+# Nothing leaves a frozen account, and what is held goes back.
+operation freeze(account: ref Account) {
+  account.frozen = true
+  for t in Transfer where t.payer == account and t.status == held {
+    t.status = reversed
+    account.balance += t.amount
+  }
+}
+
+invariant no_debt: all a in Account: a.balance >= 0

@@ -1,0 +1,36 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "wrap",
+    "args": {
+     "source": "the quick  brown fox",
+     "width": 9
+    },
+    "returns": [
+     "the quick",
+     "brown fox"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "wrap",
+    "args": {
+     "source": "an extraordinary day",
+     "width": 6
+    },
+    "returns": [
+     "an",
+     "extrao",
+     "rdinar",
+     "y day"
+    ]
+   }
+  ]
+ }
+]

@@ -1,0 +1,19 @@
+# Orders tasks so that every task comes after its needs.
+# Among the tasks that are ready, the alphabetically first one goes next.
+fn order_tasks(needs: {text: [text]}) -> [text] {
+  var mentioned: [text] = []
+  for k in keys(needs) {
+    mentioned = mentioned + [k]
+    for d in (needs[k] ?? []) {
+      mentioned = mentioned + [d]
+    }
+  }
+  let names = distinct(mentioned)
+  var done: [text] = []
+  while len(done) < len(names) {
+    let ready = [n for n in names where not (n in done) and count(d in (needs[n] ?? []) where not (d in done)) == 0 by n]
+    let next = ready[0] else cycle
+    done = done + [next]
+  }
+  return done
+}

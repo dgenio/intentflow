@@ -1,0 +1,76 @@
+# Lays out a table as text: columns padded to their widths, joined with " | ".
+# Number columns pad on the left, other columns pad on the right.
+
+fn spaces(n: int) -> text {
+  var s = ""
+  for i in range(0, n) {
+    s = s + " "
+  }
+  return s
+}
+
+fn is_digits(t: text) -> bool {
+  var ok = true
+  for i in range(0, len(t)) {
+    let c = t[i] ?? "x"
+    if not contains("0123456789", c) {
+      ok = false
+    }
+  }
+  return ok
+}
+
+fn is_number_column(cells: [text]) -> bool {
+  var any_filled = false
+  var ok = true
+  for c in cells {
+    if c != "" {
+      any_filled = true
+    }
+    if not is_digits(c) {
+      ok = false
+    }
+  }
+  return any_filled and ok
+}
+
+fn pad(t: text, width: int, numeric: bool) -> text {
+  let gap = spaces(width - len(t))
+  if numeric {
+    return gap + t
+  }
+  return t + gap
+}
+
+fn columns(rows: [[text]]) -> [text] {
+  var ncols = 0
+  for r in rows {
+    if len(r) > ncols {
+      ncols = len(r)
+    }
+  }
+  var widths: [int] = []
+  var numeric: [bool] = []
+  for j in range(0, ncols) {
+    let cells = [(r[j] ?? "") for r in rows]
+    var w = 0
+    for c in cells {
+      if len(c) > w {
+        w = len(c)
+      }
+    }
+    widths = widths + [w]
+    numeric = numeric + [is_number_column(cells)]
+  }
+  var out: [text] = []
+  for r in rows {
+    var parts: [text] = []
+    for j in range(0, ncols) {
+      let w = widths[j] ?? 0
+      let num = numeric[j] ?? false
+      parts = parts + [pad(r[j] ?? "", w, num)]
+    }
+    out = out + [join(parts, " | ")]
+  }
+  return out
+}

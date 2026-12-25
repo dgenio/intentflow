@@ -1,0 +1,67 @@
+# A gym: members spend credits on lessons.
+enum BookingStatus { booked, attended, cancelled }
+
+table Member { name: text, credits: int = 0 }
+
+table Lesson { title: text, seats: int }
+
+table Booking {
+  member: ref Member
+  lesson: ref Lesson
+  status: BookingStatus = booked
+  flow status: booked -> attended, booked -> cancelled
+}
+
+fn free(lesson: ref Lesson) -> int {
+  return lesson.seats - count(b in Booking where b.lesson == lesson and b.status != cancelled)
+}
+
+operation enrol(name: text) -> ref Member {
+  require trim(name) != "" else bad_name
+  let added = insert Member { name: name }
+  return added
+}
+
+operation add_lesson(title: text, seats: int) -> ref Lesson {
+  require seats > 0 else bad_seats
+  let added = insert Lesson { title: title, seats: seats }
+  return added
+}
+
+# Returns the new number of credits.
+operation top_up(member: ref Member, credits: int) -> int {
+  require credits > 0 else bad_amount
+  member.credits += credits
+  return member.credits
+}
+
+operation book(member: ref Member, lesson: ref Lesson) -> ref Booking {
+  require member.credits > 0 else no_credits
+  require free(lesson) > 0 else full
+  member.credits -= 1
+  let added = insert Booking { member: member, lesson: lesson }
+  return added
+}
+
+operation cancel(booking: ref Booking) {
+  require booking.status == booked else bad_status
+  booking.status = cancelled
+  booking.member.credits += 1
+}
+
+operation attend(booking: ref Booking) {
+  require booking.status == booked else bad_status
+  booking.status = attended
+}
+
+# The lesson does not take place. Everybody who booked it gets the credit back.
+operation call_off(lesson: ref Lesson) {
+  for b in Booking where b.lesson == lesson and b.status == booked {
+    b.status = cancelled
+    b.member.credits += 1
+  }
+  lesson.seats = 0
+}
+
+invariant seats_fit: all l in Lesson: l.seats == 0 or free(l) >= 0
+invariant no_debt: all m in Member: m.credits >= 0

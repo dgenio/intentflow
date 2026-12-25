@@ -1,0 +1,52 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "csv",
+    "args": {
+     "source": "name,qty\ntea,3\n"
+    },
+    "returns": [
+     [
+      "name",
+      "qty"
+     ],
+     [
+      "tea",
+      "3"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "csv",
+    "args": {
+     "source": "\"a, b\",\"say \"\"hi\"\"\"\n"
+    },
+    "returns": [
+     [
+      "a, b",
+      "say \"hi\""
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "example 3",
+  "steps": [
+   {
+    "call": "csv",
+    "args": {
+     "source": "x,\"open"
+    },
+    "fails": "open_quote"
+   }
+  ]
+ }
+]

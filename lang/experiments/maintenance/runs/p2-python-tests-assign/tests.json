@@ -1,0 +1,42 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "assign",
+    "args": {
+     "jobs": [
+      {
+       "name": "wash",
+       "minutes": 30
+      },
+      {
+       "name": "cook",
+       "minutes": 45
+      },
+      {
+       "name": "shop",
+       "minutes": 20
+      }
+     ],
+     "workers": 2
+    },
+    "returns": [
+     {
+      "jobs": [
+       "cook"
+      ],
+      "ends": 45
+     },
+     {
+      "jobs": [
+       "wash",
+       "shop"
+      ],
+      "ends": 50
+     }
+    ]
+   }
+  ]
+ }
+]

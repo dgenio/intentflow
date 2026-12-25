@@ -1,0 +1,15 @@
+# Counts how often an operation took effect, in a new field on the row it is given.
+operation counted(op: text, param: text, field: text) {
+  let d = find(d in Decl where d.name == op and d.kind == "operation") else no_such_operation
+  let p = find(p in Part where p.of == d and p.name == param) else no_such_parameter
+  require starts_with(p.type, "ref ") else not_a_row
+  let owner = replace(p.type, "ref ", "")
+  require not any(q in Part where q.of.name == owner and q.name == field) else already_there
+  # Only where the operation can no longer refuse: after its last top-level check.
+  let checks = [s.id for s in Step where s.of == d and s.inside == "" and s.does == "require"]
+  let last = checks[len(checks) - 1] else nothing_to_follow
+  emit add-field $owner $field int = 0
+  emit after $op/$last {
+    $param.$field += 1
+  }
+}

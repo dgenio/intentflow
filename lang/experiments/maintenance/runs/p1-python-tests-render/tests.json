@@ -1,0 +1,32 @@
+[
+ {
+  "name": "example 1",
+  "steps": [
+   {
+    "call": "render",
+    "args": {
+     "template": "Dear {{ name | upper }},",
+     "values": {
+      "name": "ann"
+     }
+    },
+    "returns": "Dear ANN,"
+   }
+  ]
+ },
+ {
+  "name": "example 2",
+  "steps": [
+   {
+    "call": "render",
+    "args": {
+     "template": "{{x}",
+     "values": {
+      "x": "1"
+     }
+    },
+    "fails": "open_tag"
+   }
+  ]
+ }
+]
