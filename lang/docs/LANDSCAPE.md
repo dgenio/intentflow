@@ -48,6 +48,18 @@ These results shaped the design and lowered our expectations.
 - **People asked for text back.** [Darklang](https://blog.darklang.com/an-overdue-status-update/) and
   [Rodin](https://wiki.event-b.org/index.php/D23_TEXT) both added text after starting with structure only.
 
+## Growing by checks
+
+Our later experiments let agents write checks from mistakes that nothing caught. The parts of that exist:
+
+- [KNighter](https://arxiv.org/abs/2503.09002) has models write static checkers from past bug fixes. 37 checkers from 61 fixes in the Linux kernel, about 35% false alarms
+  ([version 2](https://arxiv.org/html/2503.09002v2)), many new bugs confirmed. Its checkers read C, not behaviour.
+- [VeriSkill](https://arxiv.org/abs/2607.27733) and [EvoSkills](https://arxiv.org/abs/2604.01687) (search results only, papers not read) keep what helped an agent and hand it on. What they keep are
+  instructions, not executable checks.
+- That a state from which nothing leads on is an error is textbook model checking: deadlock and `AG EF` properties.
+
+We did not find a comparison of checks that were handed on over generations with as many written from nothing, on programs of another domain and notation.
+
 ## Strongest objections to this project
 
 1. *It is a Python library with extra steps.* The library exists here, as `arena/python`, and is the main opponent in the
