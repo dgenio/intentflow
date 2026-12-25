@@ -1,0 +1,103 @@
+enum PaymentStatus { created, capturing, captured, failed, cancelled }
+
+# A customer's payment for one order.
+table Payment {
+  order: text
+  amount: int
+  status: PaymentStatus = created
+  flow status: created -> capturing | cancelled, capturing -> captured | failed
+}
+
+table Refund {
+  payment: ref Payment
+  amount: int
+  status: PaymentStatus = capturing
+  flow status: capturing -> captured | failed
+}
+
+# Takes money from the customer. The provider does not deduplicate requests.
+effect charge(payment: ref Payment, amount: int) -> ok | declined
+
+# Returns money to the customer.
+effect repay(refund: ref Refund, amount: int) -> ok | declined
+
+# What can still be refunded, counting refunds that are in progress.
+fn refundable(payment: ref Payment) -> int {
+  if payment.status != captured {
+    return 0
+  }
+  return payment.amount - sum(r.amount for r in Refund where r.payment == payment and r.status != failed)
+}
+
+# Starts a payment. Asking again for the same order gives the same payment.
+operation create_payment(order: text, amount: int) -> ref Payment {
+  require amount > 0 else bad_amount
+  match find(p in Payment where p.order == order) {
+    some(p) {
+      require p.amount == amount else order_conflict
+      return p
+    }
+    none {
+      let p = insert Payment { order: order, amount: amount }
+      return p
+    }
+  }
+}
+
+operation cancel(payment: ref Payment) {
+  require payment.status == created else bad_status
+  payment.status = cancelled
+}
+
+operation capture(payment: ref Payment) can charge {
+  require payment.status == created else bad_status
+  # Recorded before the charge, so a crash or a second call cannot charge again.
+  payment.status = capturing
+  perform charge(payment: payment, amount: payment.amount) {
+    ok {
+      payment.status = captured
+    }
+    declined {
+      payment.status = failed
+    }
+    unknown { }
+  }
+}
+
+operation refund(payment: ref Payment, amount: int) -> ref Refund can repay {
+  require amount > 0 else bad_amount
+  require amount <= refundable(payment) else too_much
+  let r = insert Refund { payment: payment, amount: amount }
+  perform repay(refund: r, amount: amount) {
+    ok {
+      r.status = captured
+    }
+    declined {
+      r.status = failed
+    }
+    unknown { }
+  }
+  return r
+}
+
+# Settles whatever was interrupted, by asking the provider what it applied.
+operation reconcile() {
+  for p in Payment where p.status == capturing {
+    p.status = if any(c in charge where c.payment == p) then captured else failed
+  }
+  for r in Refund where r.status == capturing {
+    r.status = if any(c in repay where c.refund == r) then captured else failed
+  }
+}
+
+invariant charged_at_most_once: all p in Payment: count(c in charge where c.payment == p) <= 1
+
+invariant charged_the_right_amount: all c in charge: c.amount == c.payment.amount
+
+invariant captured_means_charged: all p in Payment where p.status == captured: any(c in charge where c.payment == p)
+
+invariant failed_means_not_charged: all p in Payment where p.status == failed: not any(c in charge where c.payment == p)
+
+invariant one_payment_per_order: all p in Payment: count(q in Payment where q.order == p.order) == 1
+
+invariant refunds_within_payment: all p in Payment: sum(c.amount for c in repay where c.refund.payment == p) <= p.amount

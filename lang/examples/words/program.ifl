@@ -1,0 +1,46 @@
+record Entry { word: text, times: int }
+
+fn clean(word: text) -> text {
+  return replace(replace(lower(word), ".", ""), ",", "")
+}
+
+fn tally(line: text) -> {text: int} {
+  var seen: {text: int} = {}
+  for w in words(line) {
+    let key = clean(w)
+    seen = put(seen, key, (seen[key] ?? 0) + 1)
+  }
+  return seen
+}
+
+fn top(line: text, n: int) -> [Entry]
+  ensures len(result) <= max(n, 0)
+  ensures all a in result: a.times > 0
+{
+  let seen = tally(line)
+  let ranked = [Entry { word: w, times: seen[w] ?? 0 } for w in keys(seen) by -(seen[w] ?? 0)]
+  return slice(ranked, 0, n)
+}
+
+fn gcd(a: int, b: int) -> int {
+  if b == 0 {
+    return abs(a)
+  }
+  return gcd(b, a % b)
+}
+
+enum Expr { num(v: int), add(a: Expr, b: Expr), mul(a: Expr, b: Expr) }
+
+fn eval(e: Expr) -> int {
+  match e {
+    num(v) {
+      return v
+    }
+    add(a, b) {
+      return eval(a) + eval(b)
+    }
+    mul(a, b) {
+      return eval(a) * eval(b)
+    }
+  }
+}

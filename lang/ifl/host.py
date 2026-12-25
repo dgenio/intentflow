@@ -1,0 +1,38 @@
+"""From a program to something that runs."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .check import Compiler
+from .syntax import Program
+from .world import App
+
+
+class ProgramError(Exception):
+    def __init__(self, problems: list[Any]) -> None:
+        super().__init__("\n".join(map(str, problems)))
+        self.problems = problems
+
+
+def compile_program(program: Program) -> tuple[App, Compiler]:
+    compiled = Compiler(program)
+    if compiled.problems:
+        raise ProgramError(compiled.problems)
+    names: dict[str, Any] = {}
+    # dont_inherit: this file's __future__ import would turn annotations into text.
+    exec(compile(compiled.source, "<ifl>", "exec", dont_inherit=True), names)  # noqa: S102 - our own output
+
+    def routines(kind: str) -> dict[str, Any]:
+        return {n: (program[kind][n]["params"], fn) for n, fn in names[kind.upper()].items()}
+
+    app = App(
+        tables=names["TABLES"],
+        effects=names["EFFECTS"],
+        operations=routines("operations"),
+        functions=routines("functions"),
+        invariants=names["INVARIANTS"],
+        schema=names["SCHEMA"],
+        flows={key: frozenset(pairs) for key, pairs in names["FLOWS"].items()},
+    )
+    return app, compiled

@@ -1,0 +1,456 @@
+"""Execution model and bounded explorer, shared by every representation.
+
+Nothing here knows any language's syntax. An `App` is a schema plus Python
+callables; each language compiles to one, and a hand-written Python module can be
+loaded as one. That is deliberate: when representations are compared, they run on
+the same semantics and are checked by the same explorer.
+
+Semantics:
+  * Writes between two effects form one transaction. Failing rolls back the
+    current transaction only; everything before the last effect stays.
+  * An effect reaches outside the program. The caller sees a declared outcome or
+    `unknown` (the response was lost, so it may or may not have been applied).
+  * A crash, or another operation running, can only happen at an effect. The other
+    operation runs after the effect has taken place and before the caller learns
+    of it; one that runs before the effect lands is not modelled.
+  * Invariants must hold at every point another party could observe: just before
+    an effect, just after it, and when an operation ends.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+from itertools import islice, product
+from typing import Any, Callable, Iterator
+
+from .values import Schema, encode, parse_type
+
+State = dict[str, dict[str, Any]]
+
+
+class Fail(Exception):
+    """An operation refusing its request with a stable error code."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class Exhausted(Exception):
+    """The step budget ran out: probably an endless loop or recursion."""
+
+
+class Crash(BaseException):
+    """The process died. BaseException, so application code cannot catch it."""
+
+
+class Violation(BaseException):
+    """An invariant, flow or `ensures` does not hold."""
+
+    def __init__(self, name: str, detail: str = "") -> None:
+        super().__init__(name)
+        self.name, self.detail = name, detail
+
+
+@dataclass
+class App:
+    #: table -> field -> (type, default); a default of `...` means required
+    tables: dict[str, dict[str, tuple[str, Any]]]
+    #: effect -> (parameter -> type, declared outcomes)
+    effects: dict[str, tuple[dict[str, str], tuple[str, ...]]]
+    #: operation -> (parameter -> type, callable(world, **args))
+    operations: dict[str, tuple[dict[str, str], Callable[..., Any]]]
+    #: functions: like operations, but they only read
+    functions: dict[str, tuple[dict[str, str], Callable[..., Any]]] = field(default_factory=dict)
+    invariants: dict[str, Callable[["World"], bool]] = field(default_factory=dict)
+    schema: Schema = field(default_factory=lambda: Schema({}, {}))
+    #: (table, field) -> allowed (from, to) pairs
+    flows: dict[tuple[str, str], frozenset[tuple[str, str]]] = field(default_factory=dict)
+    world: type["World"] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        self.world = self.world or World
+
+    def empty_state(self) -> State:
+        return {"t": {t: {} for t in self.tables}, "l": {e: [] for e in self.effects}}
+
+
+def copy_state(s: State) -> State:
+    return {
+        "t": {t: {i: dict(r) for i, r in rows.items()} for t, rows in s["t"].items()},
+        "l": {e: list(calls) for e, calls in s["l"].items()},
+    }
+
+
+def freeze(s: State) -> tuple:
+    return (
+        tuple(tuple((i, tuple(r.values())) for i, r in rows.items()) for rows in s["t"].values()),
+        tuple(tuple(tuple(c.values()) for c in calls) for calls in s["l"].values()),
+    )
+
+
+class World:
+    """What an operation body is given: tables, effects, and nothing else.
+
+    A reference is a row id. Applied effects are dicts that are never changed."""
+
+    def __init__(self, app: App, state: State, env: Any, fuel: int = 1_000_000) -> None:
+        self.app, self.state, self.env, self.fuel = app, state, env, fuel
+        self._saved = copy_state(state)
+
+    def tick(self) -> None:
+        self.fuel -= 1
+        if self.fuel < 0:
+            raise Exhausted("did not finish within the step budget")
+
+    # -- tables
+    def rows(self, table: str) -> tuple[str, ...]:
+        return tuple(self.state["t"][table])
+
+    def read(self, table: str, id: str, name: str) -> Any:
+        return self.state["t"][table][id][name]
+
+    def exists(self, table: str, id: Any) -> None:
+        if id not in self.state["t"][table]:
+            raise Fail("not_found")
+
+    def insert(self, table: str, **values: Any) -> str:
+        schema = self.app.tables[table]
+        if unknown := set(values) - set(schema):
+            raise TypeError(f"{table} has no field {sorted(unknown)}")
+        row = {}
+        for name, (_, default) in schema.items():
+            if name not in values and default is ...:
+                raise TypeError(f"insert into {table} needs {name!r}")
+            row[name] = values.get(name, default)
+        rows = self.state["t"][table]
+        id = f"{table}-{len(rows) + 1}"
+        rows[id] = row
+        return id
+
+    def write(self, table: str, id: str, name: str, value: Any) -> None:
+        row = self.state["t"][table][id]
+        if name not in row:
+            raise TypeError(f"{table} has no field {name!r}")
+        old = row[name]
+        flow = self.app.flows.get((table, name))
+        if flow is not None and value != old and (old, value) not in flow:
+            raise Violation(f"flow {table}.{name}", f"{id} went from {old} to {value}")
+        row[name] = value
+
+    # -- effects
+    def applied(self, effect: str) -> tuple[dict[str, Any], ...]:
+        return tuple(self.state["l"][effect])
+
+    def perform(self, effect: str, **args: Any) -> str:
+        params, _ = self.app.effects[effect]
+        if set(args) != set(params):
+            raise TypeError(f"{effect} takes {sorted(params)}, got {sorted(args)}")
+        self.env.observe(self)
+        outcome = self.env.effect(self, effect, {k: args[k] for k in params})
+        self._saved = copy_state(self.state)
+        return outcome
+
+    def record(self, effect: str, args: dict[str, Any]) -> None:
+        self.state["l"][effect].append(args)
+        self.env.observe(self)
+
+    def rollback(self) -> None:
+        self.state.clear()
+        self.state.update(copy_state(self._saved))
+
+
+def run_call(app: App, state: State, name: str, args: dict[str, Any], env: Any, fuel: int = 1_000_000) -> Any:
+    """Run one operation or function in place. Returns its value; raises Fail or Crash."""
+    world = app.world(app, state, env, fuel)
+    params, body = app.operations.get(name) or app.functions[name]
+    try:
+        for key, type_ in params.items():
+            if type_.startswith("ref "):
+                world.exists(type_[4:], args[key])
+        result = body(world, **args)
+    except Fail:
+        world.rollback()
+        env.observe(world)
+        raise
+    except RecursionError:
+        raise Exhausted("recursion too deep") from None
+    env.observe(world)
+    return result
+
+
+# -- scripted runs (example tests) --------------------------------------------
+
+
+class Script:
+    """Feeds listed outcomes to an operation: ok, declined, unknown:applied,
+    unknown:lost, crash:applied, crash:lost."""
+
+    def __init__(self, outcomes: list[str], check: dict[str, Callable] | None = None) -> None:
+        self.outcomes, self.used, self.check = outcomes, 0, check or {}
+
+    def observe(self, world: World) -> None:
+        for name, holds in self.check.items():
+            if not holds(world):
+                raise Violation(name)
+
+    def effect(self, world: World, effect: str, args: dict[str, Any]) -> str:
+        if self.used >= len(self.outcomes):
+            raise AssertionError(f"unexpected effect {effect}({_args(args)})")
+        kind, _, fate = self.outcomes[self.used].partition(":")
+        self.used += 1
+        if kind == "ok" or fate == "applied":
+            world.record(effect, args)
+        if kind == "crash":
+            raise Crash
+        return kind
+
+
+def run_scenario(app: App, scenario: dict[str, Any], check: bool = False) -> str | None:
+    """Return None if the scenario passes, else what went wrong."""
+    state = app.empty_state()
+    for number, step in enumerate(scenario["steps"], 1):
+        where = f"step {number}"
+        if "call" in step:
+            env = Script(step.get("effects", []), app.invariants if check else None)
+            where += f" {step['call']}({_args(step['args'])})"
+            got: Any = None
+            params = (app.operations.get(step["call"]) or app.functions.get(step["call"], [None]))[0]
+            if params is None or set(step["args"]) != set(params):
+                return f"{where}: there is no {step['call']}({', '.join(step['args'])})"
+            try:
+                args = {k: app.schema.decode(params[k], v) for k, v in step["args"].items()}
+                got = encode(run_call(app, state, step["call"], args, env))
+                outcome = "returned"
+            except Fail as exc:
+                got, outcome = exc.code, "failed"
+            except Crash:
+                outcome = "crashed"
+            except Violation as exc:
+                return f"{where}: violated {exc.name} {exc.detail}".rstrip()
+            except Exception as exc:  # noqa: BLE001 - reported, not swallowed
+                return f"{where}: {type(exc).__name__}: {exc}"
+            if env.used < len(env.outcomes):
+                return f"{where}: performed {env.used} effect(s), expected {len(env.outcomes)}"
+            if "fails" in step and (outcome, got) != ("failed", step["fails"]):
+                return f"{where}: expected failure {step['fails']!r}, but it {outcome} {got!r}"
+            if "fails" not in step and outcome == "failed":
+                return f"{where}: failed with {got!r}"
+            if "returns" in step and got != step["returns"]:
+                return f"{where}: returned {got!r}, expected {step['returns']!r}"
+        for path, want in step.get("expect", {}).items():
+            id, _, name = path.partition(".")
+            have = encode(state["t"].get(id.rsplit("-", 1)[0], {}).get(id, {}).get(name, "<missing>"))
+            if have != want:
+                return f"{where}: {path} is {have!r}, expected {want!r}"
+        for effect, want in step.get("applied", {}).items():
+            if (have := len(state["l"].get(effect, []))) != want:
+                return f"{where}: {effect} was applied {have} time(s), expected {want}"
+    return None
+
+
+# -- bounded exploration ------------------------------------------------------
+
+
+@dataclass
+class Bounds:
+    depth: int = 4  #: top-level calls after the seed
+    faults: int = 1  #: lost responses or crashes per trace
+    races: int = 1  #: operations that run while an effect is in flight, per trace
+    rows: int = 2  #: rows per table that calls may create
+    max_states: int = 60_000
+    fuel: int = 20_000  #: steps per call
+
+
+@dataclass
+class Report:
+    states: int
+    calls: int
+    complete: bool
+    violation: str | None = None
+    detail: str = ""
+    trace: list[str] = field(default_factory=list)
+
+    def text(self) -> str:
+        if self.violation:
+            steps = "\n".join(f"  {i}. {s}" for i, s in enumerate(self.trace, 1))
+            return f"VIOLATED {self.violation} {self.detail}".rstrip() + f"\n{steps}"
+        note = "" if self.complete else " (stopped at the state limit; deeper traces unchecked)"
+        return f"no violation in {self.states} states, {self.calls} calls{note}"
+
+
+class _Search:
+    def __init__(self, app: App, checks: dict[str, Callable], calls: Any) -> None:
+        self.app, self.checks, self.calls = app, checks, calls
+        self.picks: list[list[int]] = []
+        self.at = self.faults = self.races = 0
+        self.nested = False
+        self.log: list[str] = []
+
+    def pick(self, n: int) -> int:
+        if self.at == len(self.picks):
+            self.picks.append([0, n])
+        self.at += 1
+        return self.picks[self.at - 1][0]
+
+    def advance(self) -> bool:
+        while self.picks and self.picks[-1][0] + 1 >= self.picks[-1][1]:
+            self.picks.pop()
+        if self.picks:
+            self.picks[-1][0] += 1
+        return bool(self.picks)
+
+    def observe(self, world: World) -> None:
+        for name, holds in self.checks.items():
+            try:
+                ok = holds(world)
+            except Exception as exc:  # noqa: BLE001
+                raise Violation(name, f"could not be evaluated: {exc!r}") from exc
+            if not ok:
+                raise Violation(name)
+
+    def effect(self, world: World, effect: str, args: dict[str, Any]) -> str:
+        options = [(o, o == "ok", False) for o in self.app.effects[effect][1]]
+        if self.faults and not self.nested:
+            options += [("unknown", True, False), ("unknown", False, False)]
+            options += [("crash", True, True), ("crash", False, True)]
+        said, applied, crash = options[self.pick(len(options))]
+        if said in ("unknown", "crash"):
+            self.faults -= 1
+        note = "" if said == "ok" else f" -> {said}"
+        if said in ("unknown", "crash"):
+            note += ", though it was applied" if applied else ", and it was not applied"
+        self.log.append(f"{effect}({_args(args)}){note}")
+        if applied:
+            world.record(effect, args)
+        if self.races and not self.nested and not crash:
+            calls = list(self.calls(world.state))
+            choice = self.pick(len(calls) + 1)
+            if choice:
+                op, call_args = calls[choice - 1]
+                self.races -= 1
+                self.nested = True
+                self.log.append(f"meanwhile {op}({_args(call_args)}) [")
+                try:
+                    run_call(self.app, world.state, op, call_args, self, world.fuel)
+                except Fail as exc:
+                    self.log.append(f"fails {exc.code}")
+                self.log.append("]")
+                self.nested = False
+        if crash:
+            raise Crash
+        return said
+
+
+def _args(args: dict[str, Any]) -> str:
+    return ", ".join(f"{k}={encode(v)}" for k, v in args.items())
+
+
+def _domain(app: App, samples: dict[str, list], op: str, name: str, type_: str, state: State) -> list:
+    for key in (f"{op}.{name}", name):
+        if key in samples:
+            return [app.schema.decode(type_, v) for v in samples[key]]
+    small = {"int": [1, 2], "text": ["a"], **samples}
+    return app.schema.samples(parse_type(type_), small, lambda table: list(state["t"][table]))
+
+
+def explore(
+    app: App,
+    seed: list[dict[str, Any]] = (),
+    samples: dict[str, list] | None = None,
+    bounds: Bounds = Bounds(),
+    invariants: set[str] | None = None,
+    operations: set[str] | None = None,
+) -> Report:
+    """Breadth-first search for a shortest trace that breaks an invariant.
+
+    This is bounded testing of every combination within `bounds`, not a proof.
+    """
+    checks = {n: f for n, f in app.invariants.items() if invariants is None or n in invariants}
+    ops = {n: p for n, (p, _) in app.operations.items() if operations is None or n in operations}
+    if not ops:
+        return Report(0, 0, True)
+
+    def calls(state: State) -> Iterator[tuple[str, dict[str, Any]]]:
+        for op, params in ops.items():
+            combos: list[dict[str, Any]] = [{}]
+            for name, type_ in params.items():
+                values = _domain(app, samples or {}, op, name, type_, state)
+                combos = [{**c, name: v} for c in combos for v in values]
+            for combo in combos:
+                yield op, combo
+
+    search = _Search(app, checks, calls)
+    start = app.empty_state()
+    trace0: list[str] = []
+    for step in seed:
+        params = app.operations[step["call"]][0]
+        args = {k: app.schema.decode(params[k], v) for k, v in step["args"].items()}
+        run_call(app, start, step["call"], args, Script(step.get("effects", [])))
+        trace0.append(f"{step['call']}({_args(step['args'])})")
+    queue = deque([(start, tuple(trace0), bounds.faults, bounds.races, 0)])
+    seen = {(freeze(start), bounds.faults, bounds.races)}
+    made = 0
+    while queue:
+        state, trace, faults, races, depth = queue.popleft()
+        if depth == bounds.depth:
+            continue
+        for op, args in calls(state):
+            search.picks = []
+            while True:
+                made += 1
+                after = copy_state(state)
+                search.at, search.faults, search.races = 0, faults, races
+                search.nested, search.log = False, []
+                end = ""
+                broken = None
+                try:
+                    run_call(app, after, op, args, search, bounds.fuel)
+                except Fail as exc:
+                    end = f" fails {exc.code}"
+                except Crash:
+                    end = " crashes"
+                except Violation as exc:
+                    broken = exc
+                except Exception as exc:  # noqa: BLE001
+                    broken = Violation("internal error", f"{type(exc).__name__}: {exc}")
+                inner = f": {'; '.join(search.log)}" if search.log else ""
+                line = f"{op}({_args(args)}){inner}{end}"
+                if broken:
+                    return Report(len(seen), made, True, broken.name, broken.detail, [*trace, line])
+                grown = any(len(rows) > bounds.rows for rows in after["t"].values())
+                key = (freeze(after), search.faults, search.races)
+                if key not in seen and not grown:
+                    seen.add(key)
+                    if len(seen) >= bounds.max_states:
+                        return Report(len(seen), made, False)
+                    queue.append((after, (*trace, line), search.faults, search.races, depth + 1))
+                if not search.advance():
+                    break
+    return Report(len(seen), made, True)
+
+
+def explore_functions(
+    app: App, names: set[str], samples: dict[str, list] | None = None, limit: int = 400
+) -> tuple[Report | None, dict[str, int]]:
+    """Call functions on sampled arguments, looking for a broken `ensures` or an
+    error. Functions that need rows are left out: there is no state to read."""
+    counts: dict[str, int] = {}
+    for name in sorted(names):
+        params, _ = app.functions[name]
+        given = {"int": [0, 1, 2, -1, 7], "text": ["", "a", "a b", "b"], **(samples or {})}
+        domains = [_domain(app, given, name, k, t, app.empty_state()) for k, t in params.items()]
+        counts[name] = 0
+        for values in islice(product(*domains), limit):
+            args = dict(zip(params, values))
+            counts[name] += 1
+            try:
+                run_call(app, app.empty_state(), name, args, _Search(app, {}, None), 20_000)
+            except Fail:
+                pass
+            except (Violation, Exception) as exc:  # noqa: BLE001
+                detail = exc.detail if isinstance(exc, Violation) else f"{type(exc).__name__}: {exc}"
+                what = exc.name if isinstance(exc, Violation) else "internal error"
+                return Report(0, counts[name], True, what, detail, [f"{name}({_args(args)})"]), counts
+    return None, counts

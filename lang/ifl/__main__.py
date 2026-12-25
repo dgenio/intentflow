@@ -1,0 +1,197 @@
+"""Command line and MCP server for one IntentFlow language project."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from .edit import HELP, EditError
+from .host import ProgramError, compile_program
+from .project import Project
+from .syntax import SyntaxProblem, parse_program, print_program
+from .values import encode
+from .world import Fail, Script, run_call, run_scenario
+
+
+def build() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="ifl", description=__doc__)
+    parser.add_argument("-C", dest="root", default=".", help="project directory")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("guide", help="the language on one page")
+    sub.add_parser("overview", help="every declaration, one line each")
+    show = sub.add_parser("show", help="full text of the named declarations, or of everything")
+    show.add_argument("names", nargs="*")
+    deps = sub.add_parser("deps", help="what a declaration, Table.field or effect depends on and affects")
+    deps.add_argument("name")
+    edit = sub.add_parser(
+        "edit",
+        help="apply edits from stdin, check, and commit if everything passes",
+        epilog=HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    edit.add_argument("--at", metavar="REV", help="refuse unless the program is at this revision")
+    edit.add_argument("--change-contracts", action="store_true", help="allow changes to invariants, ensures and flows")
+    edit.add_argument("--dry-run", action="store_true", help="report what would happen, and change nothing")
+    sub.add_parser("check", help="type-check, run tests, explore")
+    diff = sub.add_parser("diff", help="semantic diff between revisions (default: the last change)")
+    diff.add_argument("revisions", nargs="*")
+    sub.add_parser("log", help="list revisions")
+    rollback = sub.add_parser("rollback", help="go back to a revision, as a new one")
+    rollback.add_argument("revision")
+    sub.add_parser("discard", help="drop the draft")
+    call = sub.add_parser("call", help="call one fn or operation with JSON arguments")
+    call.add_argument("name")
+    call.add_argument("args", nargs="?", default="{}")
+    run = sub.add_parser("run", help="run scenario steps (JSON, or - for stdin) and print the final state")
+    run.add_argument("steps")
+    convert = sub.add_parser("convert", help="print the program as text, graph or python")
+    convert.add_argument("to", choices=["text", "graph", "python"])
+    convert.add_argument("source", nargs="?", help="an .ifl file to read instead of the project")
+    sub.add_parser("mcp", help="serve these commands to an agent over stdio")
+    return parser
+
+
+def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
+    if args.command == "guide":
+        return True, (Path(__file__).parent / "guide.md").read_text().rstrip()
+    if args.command == "convert" and args.source:
+        program = parse_program(Path(args.source).read_text())
+    else:
+        project = Project(args.root)
+        simple = {
+            "overview": lambda: project.overview(),
+            "show": lambda: project.show(*args.names),
+            "deps": lambda: project.deps(args.name),
+            "diff": lambda: project.diff(*args.revisions[:2]),
+            "log": lambda: project.log(),
+            "rollback": lambda: project.rollback(args.revision),
+            "discard": lambda: project.discard(),
+        }
+        if args.command in simple:
+            return True, simple[args.command]()
+        if args.command == "check":
+            return project.check()
+        if args.command == "edit":
+            return project.edit(stdin, args.at, args.change_contracts, args.dry_run)
+        program = project.load()
+    if args.command == "convert" and args.to == "graph":
+        return True, json.dumps(program, indent=1)
+    if args.command == "convert" and args.to == "text":
+        return True, print_program(program).rstrip()
+    app, compiled = compile_program(program)
+    if args.command == "call":
+        params = (app.functions.get(args.name) or app.operations.get(args.name) or [None])[0]
+        if params is None:
+            raise EditError(f"no fn or operation {args.name!r}")
+        given = json.loads(args.args)
+        if set(given) != set(params):
+            raise EditError(f"{args.name} takes {', '.join(params) or 'nothing'}")
+        values = {k: app.schema.decode(params[k], v) for k, v in given.items()}
+        try:
+            return True, json.dumps(encode(run_call(app, app.empty_state(), args.name, values, Script([]))))
+        except Fail as exc:
+            return False, f"fails {exc.code}"
+    if args.command == "run":
+        seen: dict[str, Any] = {}
+        app.invariants["_"] = lambda world: bool(seen.update(world.state) or True)
+        problem = run_scenario(app, {"steps": json.loads(stdin if args.steps == "-" else args.steps)}, check=True)
+        rows = {i: r for t in seen.get("t", {}).values() for i, r in t.items()}
+        lines = [f"{i}: {json.dumps(encode(r))}" for i, r in rows.items()]
+        lines += [f"applied {e}: {json.dumps(encode(c))}" for e, calls in seen.get("l", {}).items() for c in calls]
+        return not problem, "\n".join([problem or "ran to the end", *lines])
+    return True, compiled.source.rstrip()
+
+
+def guarded(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
+    try:
+        return execute(args, stdin)
+    except json.JSONDecodeError as exc:
+        return False, f"not valid JSON: {exc}"
+    except (EditError, SyntaxProblem, ProgramError, ValueError) as exc:
+        return False, str(exc)
+
+
+# -- MCP over stdio: one tool per command -------------------------------------
+
+_TEXT = {"type": "string"}
+_FLAG = {"type": "boolean"}
+TOOLS: dict[str, tuple[str, dict[str, Any], list[str]]] = {
+    "guide": ("The language on one page. Read this first.", {}, []),
+    "overview": ("List every declaration, one line each.", {}, []),
+    "show": ("Full text, with statement ids, of named declarations (all if empty).", {"names": {"type": "array", "items": _TEXT}}, []),
+    "deps": ("What a declaration, Table.field or effect depends on and affects.", {"name": _TEXT}, ["name"]),
+    "edit": (
+        f"Apply edits, all or nothing, check, and commit if everything passes. Edits:\n{HELP}",
+        {"edits": _TEXT, "at": _TEXT, "change_contracts": _FLAG, "dry_run": _FLAG},
+        ["edits"],
+    ),
+    "check": ("Type-check, run the tests and explore for violations.", {}, []),
+    "diff": ("Semantic diff between revisions (default: the last change).", {"revisions": {"type": "array", "items": _TEXT}}, []),
+    "log": ("List revisions.", {}, []),
+    "rollback": ("Go back to a revision, as a new one.", {"revision": _TEXT}, ["revision"]),
+    "discard": ("Drop the draft.", {}, []),
+    "call": ("Call one fn or operation. `args` is a JSON object.", {"name": _TEXT, "args": _TEXT}, ["name"]),
+    "run": ("Run scenario steps (a JSON list) and print the final state.", {"steps": _TEXT}, ["steps"]),
+}  # fmt: skip
+
+
+def call_tool(root: str, name: str, given: dict[str, Any]) -> tuple[bool, str]:
+    argv = ["-C", root, name]
+    for flag in ("at", "change_contracts", "dry_run"):
+        if given.get(flag):
+            argv += [f"--{flag.replace('_', '-')}", *([given[flag]] if flag == "at" else [])]
+    for key in ("names", "revisions"):
+        argv += given.get(key, [])
+    argv += [given[key] for key in ("name", "revision", "args", "steps") if key in given]
+    return guarded(build().parse_args(argv), given.get("edits", ""))
+
+
+def serve(root: str) -> None:
+    for line in sys.stdin:
+        request = json.loads(line) if line.strip() else {}
+        if "id" not in request:
+            continue
+        method, params = request["method"], request.get("params", {})
+        reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request["id"]}
+        if method == "initialize":
+            reply["result"] = {
+                "protocolVersion": params.get("protocolVersion", "2025-06-18"),
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "ifl", "version": "0"},
+            }
+        elif method == "tools/list":
+            reply["result"] = {
+                "tools": [
+                    {"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": r}}
+                    for n, (d, p, r) in TOOLS.items()
+                ]
+            }
+        elif method == "tools/call" and params.get("name") in TOOLS:
+            try:
+                ok, text = call_tool(root, params["name"], params.get("arguments", {}))
+            except SystemExit:
+                ok, text = False, "bad arguments"
+            reply["result"] = {"content": [{"type": "text", "text": text}], "isError": not ok}
+        elif method == "ping":
+            reply["result"] = {}
+        else:
+            reply["error"] = {"code": -32601, "message": f"unknown method or tool: {method}"}
+        print(json.dumps(reply), flush=True)
+
+
+def main() -> int:
+    args = build().parse_args()
+    if args.command == "mcp":
+        serve(args.root)
+        return 0
+    needs_input = args.command == "edit" or getattr(args, "steps", "") == "-"
+    ok, text = guarded(args, sys.stdin.read() if needs_input else "")
+    print(text)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
