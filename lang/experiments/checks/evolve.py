@@ -88,8 +88,8 @@ def sets() -> None:
     pick = lambda ours, planted, wrong: [r for r in rows if (r["domain"] == "inventory") == ours and r["planted"] == planted and r["wrong"] == wrong]  # noqa: E731
     planted, right = pick(True, True, True), pick(True, False, False)
     chosen = {
-        "training": [*pick(True, False, True), *planted[:40], *right[:40]],
-        "same": [*planted[40:60], *right[40:]],
+        "training": [*pick(True, False, True), *planted[:30], *right[:40]],
+        "same": [*planted[30:], *right[40:]],
         "other": [*pick(False, False, True), *pick(False, True, True)[:40], *pick(False, False, False)],
     }
     for folder, items in chosen.items():

@@ -19,12 +19,13 @@ change. The graph does not show the notation, so one check serves Python and all
 
 | Set | Wrong programs | Right programs |
 |---|---|---|
-| **Training**: inventory | 15 written by agents, 40 planted | 40 written by agents |
-| **Same domain, unseen** | 20 planted | the other correct ones |
+| **Training**: inventory | 15 written by agents, 30 planted | 40 written by agents |
+| **Same domain, unseen** | 14 planted | the other correct ones |
 | **Other domains, unseen**: payments, cinema | 5 written by agents, 40 planted | all correct ones |
 
 *Written by agents* means final programs of earlier experiments, right or wrong by the hidden judge. *Planted* means a correct program in which one small change to one statement breaks something that the hidden judge notices and
 the program's own tests, rules and exploration do not. Right programs are changed programs too: they do what their task asked for. So a check that reports every change raises false alarms.
+We had planned 60 planted mistakes for the inventory. The generator found 44 different ones that the programs' own tests and rules do not notice, and no more.
 
 ## Agents
 
