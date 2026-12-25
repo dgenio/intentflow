@@ -3,7 +3,7 @@
     python runs.py pack EXPERIMENT RUNS_DIRECTORY PREFIX     write EXPERIMENT/runs/programs.jsonl
     python runs.py rejudge EXPERIMENT [RUN...]               unpack, judge, compare with EXPERIMENT/runs/results.jsonl
 
-EXPERIMENT is idioms, handoff or unsettled. The transcripts of the agents are not published: they hold the instructions of the tool that
+EXPERIMENT is idioms, handoff, unsettled or tournament. The transcripts of the agents are not published: they hold the instructions of the tool that
 ran them.
 """
 import json, os, subprocess, sys, tempfile
@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-KEEP = {"program.json", "draft.json", "notes.json", "app.py", "invariants.py", "tests.json", "explore.json", "NOTES.md", "HANDOFF.md", "library.ifl", "library.py"}
+KEEP = {"program.json", "draft.json", "notes.json", "app.py", "invariants.py", "tests.json", "explore.json", "NOTES.md", "HANDOFF.md", "library.ifl", "library.py", "program.ifl", "program.rules", "program.cells", "program.goals", "found.json"}
 
 
 def pack(experiment: str, runs: str, prefix: str) -> None:
@@ -31,6 +31,14 @@ def judge(experiment: str, run: str, files: dict[str, str], before: dict) -> boo
             path = Path(tmp, name)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
+        if experiment == "tournament":
+            work = Path(tmp, "runs", run)
+            work.mkdir(parents=True)
+            for name in files:
+                Path(tmp, name).rename(work / name)
+            work.with_name(f"{run}.json").write_text(json.dumps({"run": run, "arm": before["arm"], "task": before["task"]}))
+            got = subprocess.run([sys.executable, "bench.py", "judge", run], cwd=HERE / "maintenance", env={**env, "IFL_RUNS": str(work.parent)}, capture_output=True, text=True, check=True)
+            return json.loads(got.stdout)["correct"]
         if experiment == "unsettled":
             out = {}
             for t in before["tasks"]:
@@ -46,7 +54,7 @@ def judge(experiment: str, run: str, files: dict[str, str], before: dict) -> boo
 
 
 def verdict(experiment: str, result: dict) -> bool | dict:
-    if experiment == "handoff":
+    if experiment in ("handoff", "tournament"):
         return result["correct"]
     if experiment == "unsettled":
         return {t["task"]: {k: t[k] for k in ("correct", "open", "choice")} for t in result["tasks"]}

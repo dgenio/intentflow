@@ -1,3 +1,4 @@
 # Raw results of experiments: data, not code to review
 lang/experiments/**/runs/** linguist-generated=true
 lang/machine/results/** linguist-generated=true
+lang/experiments/**/*.jsonl linguist-generated=true
