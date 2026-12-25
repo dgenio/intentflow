@@ -1,6 +1,7 @@
 """The explorer must find planted bugs, and checking only the part of a program
 that a change can affect must give the same verdict as checking all of it."""
 
+import copy
 import json
 import random
 from pathlib import Path
@@ -9,8 +10,8 @@ import pytest
 
 from ifl.check import slice_for
 from ifl.edit import apply
-from ifl.host import compile_program
-from ifl.syntax import parse_program, print_statement, walk
+from ifl.host import ProgramError, compile_program
+from ifl.syntax import KINDS, parse_program, print_statement, walk
 from ifl.world import Bounds, explore
 
 ROOT = Path(__file__).parents[1] / "examples" / "payments"
@@ -103,3 +104,19 @@ def test_checking_a_slice_agrees_with_checking_everything():
         if tried == 60:
             break
     assert 10 < broken < 55  # otherwise the comparison says little
+
+
+PROGRAMS = sorted([*(Path(__file__).parents[1] / "examples").glob("*/program.ifl"), *(Path(__file__).parents[1] / "arena").glob("*/program.ifl")])
+
+
+@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: f"{p.parents[1].name}-{p.parent.name}")
+def test_a_missing_declaration_is_a_problem_and_never_a_crash(path):
+    program = parse_program(path.read_text())
+    for kind in KINDS:
+        for name in program[kind]:
+            broken = copy.deepcopy(program)
+            del broken[kind][name]
+            try:
+                compile_program(broken)
+            except ProgramError as exc:
+                assert name in str(exc), (name, str(exc))

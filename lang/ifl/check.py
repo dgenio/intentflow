@@ -140,6 +140,22 @@ class Compiler:
                 return ANY
         return parse_type(holder[key])
 
+    def known(self, text: str) -> Type:
+        """The type written in another declaration. If that one is wrong it has been reported there."""
+
+        def check(t: Any) -> None:
+            if t[0] == "ref" and t[1] not in self.p["tables"]:
+                raise _Bad
+            if t[0] == "named" and t[1] not in self.p["records"] and t[1] not in self.p["enums"]:
+                raise _Bad
+            for part in t[1:]:
+                if isinstance(part, tuple):
+                    check(part)
+
+        type_ = parse_type(text)
+        check(type_)
+        return type_
+
     def typed(self, holder: Any, key: Any, want: Type | None, scope: Scope) -> tuple[Type, str]:
         """Check the expression `holder[key]`; return its type and its Python."""
         self.at, text = (holder, key), holder[key]
@@ -197,6 +213,8 @@ class Compiler:
         _, name, pos = node
         if name in scope:
             self.use((self.owner, name), pos=pos)
+            if scope[name] == ANY:  # its declaration had a problem, which is reported there
+                raise _Bad
             return scope[name], pyname(name)
         if name in self.p["tables"]:
             self.use((name,), pos=pos)
@@ -223,15 +241,15 @@ class Compiler:
             fields = self.p["tables"][type_[1]]["fields"]
             self.member(type_[1], name, fields, "field")
             self.now.reads.add(f"{type_[1]}.{name}")
-            result, code = parse_type(fields[name]["type"]), f"db.read({type_[1]!r}, {code}, {name!r})"
+            result, code = self.known(fields[name]["type"]), f"db.read({type_[1]!r}, {code}, {name!r})"
         elif kind == "call":
             params = self.p["effects"][type_[1]]["params"]
             self.member(type_[1], name, params, "parameter")
-            result, code = parse_type(params[name]), f"{code}[{name!r}]"
+            result, code = self.known(params[name]), f"{code}[{name!r}]"
         elif kind == "named" and type_[1] in self.p["records"]:
             fields = self.p["records"][type_[1]]["fields"]
             self.member(type_[1], name, fields, "field")
-            result, code = parse_type(fields[name]), f"{code}[{[*fields].index(name)}]"
+            result, code = self.known(fields[name]), f"{code}[{[*fields].index(name)}]"
         else:
             raise self.bad(f"`.{name}`: {show_type(type_)} has no fields" + self.unwrap(type_))
         self.use((type_[1], name), pos=pos)
@@ -254,8 +272,8 @@ class Compiler:
             decl = self.p["functions"][name]
             self.use((name,), pos=pos)
             self.now.calls.add(name)
-            wants = [parse_type(t) for t in decl["params"].values()]
-            result, head = parse_type(decl.get("returns", "bool")), f"f_{name}(db, "
+            wants = [self.known(t) for t in decl["params"].values()]
+            result, head = self.known(decl.get("returns", "bool")), f"f_{name}(db, "
         elif name in BUILTINS:
             wants, result, _ = BUILTINS[name]
             head = f"B[{name!r}]("
@@ -263,7 +281,7 @@ class Compiler:
             raise self.bad(f"{name} is an operation: write `call {name}(...)` as a statement, not in an expression")
         elif enum := self.variant(name, want):
             self.use((enum, name), pos=pos)
-            wants = [parse_type(t) for t in self.p["enums"][enum]["variants"][name].values()]
+            wants = [self.known(t) for t in self.p["enums"][enum]["variants"][name].values()]
             result, head = ("named", enum), f"S['{enum}.{name}']("
         else:
             raise self.bad(f"unknown function {name!r}" + self.hint(name, [*self.p["functions"], *BUILTINS]))
@@ -292,7 +310,7 @@ class Compiler:
         for key, value, key_pos in pairs:
             self.member(name, key, fields, "field")
             self.use((name, key), pos=key_pos)
-            need = parse_type(fields[key])
+            need = self.known(fields[key])
             type_, code = self.expr(value, scope, need)
             if not fits(type_, need):
                 raise self.bad(f"{name}.{key} is {show_type(need)}, not {show_type(type_)}" + self.unwrap(type_, need))
@@ -519,7 +537,7 @@ class Compiler:
         for name in list(values):
             self.member(table, name, fields, "field")
             self.use((table, name), values, name, -1)
-            args.append(f"{name!r}: {self.typed(values, name, parse_type(fields[name]['type']), scope)[1]}")
+            args.append(f"{name!r}: {self.typed(values, name, self.known(fields[name]['type']), scope)[1]}")
         if missing := [n for n, f in fields.items() if n not in values and "default" not in f]:
             raise self.bad(f"insert into {table} needs {', '.join(missing)}")
         self.now.writes |= {f"{table}.*", *(f"{table}.{n}" for n in fields)}
@@ -535,7 +553,7 @@ class Compiler:
         fields = self.p["tables"][table]["fields"]
         self.member(table, name, fields, "field")
         self.use((table, name), stmt, "field")
-        _, value = self.typed(stmt, "value", parse_type(fields[name]["type"]), scope)
+        _, value = self.typed(stmt, "value", self.known(fields[name]["type"]), scope)
         self.now.writes.add(f"{table}.{name}")
         return [f"db.write({table!r}, {row}, {name!r}, {value})"]
 
@@ -547,7 +565,7 @@ class Compiler:
         if missing := [n for n in params if n not in given]:
             raise self.bad(f"{owner} needs {', '.join(missing)}")
         for name, type_ in params.items():
-            code = self.typed(given, name, parse_type(type_), scope)[1]
+            code = self.typed(given, name, self.known(type_), scope)[1]
             codes.append(f"{name!r}: {code}" if stmt["do"] == "perform" else code)  # calls go by position
         return ", ".join(codes)
 
@@ -563,7 +581,7 @@ class Compiler:
         args = self.arguments(stmt, name, op["params"], scope)
         if stmt.get("name") and "returns" not in op:
             raise self.bad(f"{name} does not return a value")
-        var = self.declare(stmt, scope, parse_type(op["returns"])) if stmt.get("name") else ""
+        var = self.declare(stmt, scope, self.known(op["returns"])) if stmt.get("name") else ""
         return [f"{var}f_{name}(db{', ' if args else ''}{args})"]
 
     def s_require(self, stmt: Stmt, scope: Scope) -> list[str]:
@@ -578,7 +596,7 @@ class Compiler:
             return ["return None"]
         if not returns:
             raise self.bad(f"declare what {self.owner} returns: `-> <type>` after its parameters")
-        return [f"return {self.typed(stmt, 'value', parse_type(returns), scope)[1]}"]
+        return [f"return {self.typed(stmt, 'value', self.known(returns), scope)[1]}"]
 
     def s_fail(self, stmt: Stmt, scope: Scope) -> list[str]:
         self.now.fails.add(stmt["code"])
@@ -649,7 +667,7 @@ class Compiler:
             return [first, *self.cases(stmt, options, stmt["value"], scope, lambda m, n: test[n].format(m))]
         if type_[0] != "named" or type_[1] not in self.p["enums"]:
             raise self.bad(f"match needs an enum or a value that may be none, not {show_type(type_)}")
-        variants = {v: [parse_type(t) for t in f.values()] for v, f in self.p["enums"][type_[1]]["variants"].items()}
+        variants = {v: [self.known(t) for t in f.values()] for v, f in self.p["enums"][type_[1]]["variants"].items()}
         for case in stmt["cases"]:
             self.use((type_[1], case["case"]), case, "case")
         return [first, *self.cases(stmt, variants, type_[1], scope, lambda m, n: f"variant({m}) == {n!r}")]
