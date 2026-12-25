@@ -81,7 +81,9 @@ witness or a bug report could not say which code produced it.
   `evaluation/`.
 - `audit` reported an honest `--trace-stream` file with several goals or a
   pipeline as broken. Each run's chain is checked separately.
-- A malformed witness gives an error and exit code 2 instead of a traceback.
+- A malformed witness or trace stream gives an error and exit code 2 instead of a
+  traceback, in `audit` and `replay`.
+- `audit` checks the `trace_id` of a pipeline's witness file.
 - `run` says why evidence is missing, warns when a real backend runs without
   `--workspace`, and mentions analyzer warnings.
 - `schemas/result.schema.json` describes failed results and the digests.

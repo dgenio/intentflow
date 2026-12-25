@@ -430,6 +430,17 @@ def test_cli_rejects_an_envelope_that_disagrees_with_its_result(
         assert "R1" in capsys.readouterr().out
 
 
+def test_cli_checks_the_envelope_of_a_pipeline(tmp_path, capsys) -> None:
+    program, witness = "examples/incident_pipeline.iflow", tmp_path / "w.json"
+    main(["run", program, "--pipeline", "IncidentResponse", "--trace-out", str(witness)])
+    assert main(["audit", program, str(witness)]) == 0
+    envelope = json.loads(witness.read_text())
+    for key in ("status", "trace_id"):
+        witness.write_text(json.dumps({**envelope, key: "forged"}))
+        assert main(["audit", program, str(witness)]) == 1
+        assert "R1" in capsys.readouterr().out
+
+
 def test_cli_stream_cannot_satisfy_require_signed(files: dict[str, Any], capsys) -> None:
     args = ["audit", str(files["program"]), str(files["stream"]), "--require-signed"]
     assert main(args) == 1
@@ -449,4 +460,38 @@ def test_cli_reports_a_malformed_witness_without_a_traceback(
     envelope["result"]["trace"] = [{"seq": 1}]
     files["witness"].write_text(json.dumps(envelope))
     assert main(["audit", str(files["program"]), str(files["witness"])]) == 2
+    assert "malformed witness" in capsys.readouterr().err
+
+
+_ENVELOPE = b'{"artifact": "intentflow-trace"'
+
+
+@pytest.mark.parametrize("command", ["audit", "replay"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        _ENVELOPE + b"}",
+        _ENVELOPE + b', "result": []}',
+        _ENVELOPE + b', "result": {"trace_id": ' + b"9" * 5000 + b"}}",
+        b"\xff\xfe",
+        b"[" * 100_000,
+    ],
+    ids=["no-result", "wrong-type", "huge-integer", "not-utf-8", "too-deep"],
+)
+def test_cli_survives_a_damaged_file(
+    files: dict[str, Any], capsys, command: str, content: bytes
+) -> None:
+    files["witness"].write_bytes(content)
+    program = [str(files["program"])] if command == "audit" else []
+    assert main([command, *program, str(files["witness"])]) == 2
+    assert "malformed witness" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("line", ["{}", "[]", "5", "null", '{"seq": 1}'])
+def test_cli_survives_a_stream_line_that_is_not_an_event(
+    files: dict[str, Any], capsys, line: str
+) -> None:
+    with files["stream"].open("a") as stream:
+        stream.write(line + "\n")
+    assert main(["audit", str(files["program"]), str(files["stream"])]) == 2
     assert "malformed witness" in capsys.readouterr().err
