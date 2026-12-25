@@ -386,3 +386,13 @@ def test_tools(p):
     steps = [{"call": "register", "args": {"email": "a@x"}, "returns": "Customer-1"}]
     assert 'Customer-1: {"email": "a@x"' in tool(p, "try", stdin=json.dumps(steps))[1]
     assert tool(p, "guide")[1] == (HERE / "guide.md").read_text().rstrip()
+
+
+def test_a_dead_end_is_reported_and_does_not_stop_the_search(tmp_path):
+    p = project(tmp_path / "p")
+    text = (p / "program.goals").read_text()
+    (p / "program.goals").write_text(text.replace(operation("reconcile"), ""))
+    (p / "tests.json").write_text("[]")
+    implement(p)
+    ok, report = tool(p, "check")
+    assert not ok and "is stuck" in report

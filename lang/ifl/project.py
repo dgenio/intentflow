@@ -65,10 +65,10 @@ def names(items: Any) -> str:
     return ", ".join(sorted(items)) or "none"
 
 
-def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[str] = frozenset()) -> Result:
+def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[str] = frozenset(), progress: bool = True) -> Result:
     """Run tests, then explore. Works for any App, whatever language made it.
 
-    `contracts` are functions with `ensures` that need no state to run."""
+    `contracts` are functions with `ensures` that need no state to run. `progress` also looks for rows that can never move on."""
     config = load_json(root / "explore.json", {})
     tests, lines, failed, open_ = load_json(root / "tests.json", []), [], 0, 0
     for test in tests:
@@ -99,7 +99,7 @@ def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[s
             scope and scope.invariants,
             # Whether a row can still move on depends on every operation.
             scope and (scope.operations if not (app.flows and scope.operations) else None),
-            progress=True,
+            progress=progress,
         )
         if scope and not scope.operations:
             lines.append("exploration: nothing that this change can affect")

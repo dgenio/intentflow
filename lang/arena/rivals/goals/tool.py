@@ -93,7 +93,7 @@ def bodies_on_record(directory: Path) -> dict[str, str]:
 
 
 def check(found: Found, directory: Path) -> tuple[bool, str]:
-    ok, report = (True, found.report) if found.note != "on record" else check_app(found.app, directory)
+    ok, report = check_app(found.app, directory)
     return ok, f"implementation {found.note}\n{listing(found)}\n{report}"
 
 

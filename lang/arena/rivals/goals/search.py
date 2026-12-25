@@ -650,7 +650,8 @@ def implement(directory: Path, text: str | None = None, seconds: float = 120, ke
     def confirm() -> tuple[bool, str]:
         found.pick = engine.pick
         found.app = lang.app(found.option)
-        return check_app(found.app, directory)
+        # A dead end is for `check` to report. The search cannot choose other steps because of it.
+        return check_app(found.app, directory, progress=False)
 
     found.report = search.run(seconds, confirm)
     took = time.monotonic() - begun
