@@ -46,8 +46,9 @@ witness or a bug report could not say which code produced it.
 
 ### Added
 - `evaluation/`: one refund scenario built with IntentFlow v0 and in plain
-  Python, with 40 cases fixed in advance. IntentFlow handles 15 of 24 decision
-  cases correctly; 111 lines of plain Python handle all 24.
+  Python, with 40 cases whose expected outcomes are written from its
+  specification. IntentFlow handles 15 of 24 decision cases correctly; 111 lines
+  of plain Python handle all 24.
 
 ### Security
 - An edited result no longer audits as conformant. Hashes and signatures covered

@@ -133,9 +133,15 @@ almost entirely, because approval cannot depend on an amount.
 
 ## Limits of this comparison
 
-- The same maintainers wrote the scenario, the cases, and both versions. The
-  expected outcomes were fixed first and no case was changed afterwards, but we
-  chose what to test, and we already knew several of IntentFlow's gaps when we did.
+- The same maintainers wrote the scenario, the cases, and both versions. We chose
+  what to test, and we already knew several of IntentFlow's gaps when we did. The
+  cases, both versions, and these results arrived in one commit, so the history
+  cannot show that the expected outcomes came first.
+- A later review found an alteration these cases miss: in the signed record of a
+  payment that did not happen, the payment stage of another run could be swapped
+  in, and IntentFlow accepted it. That is fixed and covered by
+  `tests/test_witness_forgery.py`. It is not counted above, because a case added
+  for a gap that was just closed would only raise the score.
 - IntentFlow has *judged* rules, where a second model checks a rule written in
   words. They need a real model and are not tested here. They might catch some of
   D08 to D10, some of the time.
