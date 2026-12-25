@@ -97,7 +97,9 @@ def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[s
             config.get("samples", {}),
             Bounds(**config.get("bounds", {})),
             scope and scope.invariants,
-            scope and scope.operations,
+            # Whether a row can still move on depends on every operation.
+            scope and (scope.operations if not (app.flows and scope.operations) else None),
+            progress=True,
         )
         if scope and not scope.operations:
             lines.append("exploration: nothing that this change can affect")

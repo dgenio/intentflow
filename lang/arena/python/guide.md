@@ -2,7 +2,7 @@
 
 `app.py` is ordinary Python on a small in-memory database. `invariants.py` holds the rules.
 
-`TABLES`, `ENUMS`, `FLOWS` (allowed changes of a status field; others are refused) and `EFFECTS` (actions on the outside world) are declared as data at the top. Below them are plain functions. `FUNCTIONS` only compute and may read tables. `OPERATIONS` may change rows and perform effects. Both lists are at the bottom, and a new function must be added to one of them to be callable from outside. Parameters are annotated with a type name: `"int"`, `"text"`, `"bool"`, an enum name or `"ref Table"`.
+`TABLES`, `ENUMS`, `FLOWS` (allowed changes of a status field, such as `{("Order", "status"): [("open", "closed")]}`; others are refused) and `EFFECTS` (actions on the outside world) are declared as data at the top. Below them are plain functions. `FUNCTIONS` only compute and may read tables. `OPERATIONS` may change rows and perform effects. Both lists are at the bottom, and a new function must be added to one of them to be callable from outside. Parameters are annotated with a type name: `"int"`, `"text"`, `"bool"`, an enum name or `"ref Table"`.
 
 ```python
 def ship(db, order: "ref Order"):

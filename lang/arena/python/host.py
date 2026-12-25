@@ -105,11 +105,19 @@ class Loose(Schema):
         return super().decode(type_, data) if simple else data
 
 
-def app_from(names: dict[str, Any], rules: dict[str, Any]) -> App:
+def app_from(names: dict[str, Any], rules: dict[str, Any], strict: bool = False) -> App:
     """Needs TABLES, EFFECTS and OPERATIONS; ENUMS, FLOWS, FUNCTIONS and
     INVARIANTS are optional. OPERATIONS and FUNCTIONS are lists of functions
-    `(db, **args)` whose parameters are annotated with type names."""
+    `(db, **args)` whose parameters are annotated with type names. `strict` refuses a flow
+    that would never be enforced, which programs of earlier experiments have."""
     enums = {n: {v: {} for v in values} for n, values in names.get("ENUMS", {}).items()}
+    flows = {key: frozenset(map(tuple, pairs)) for key, pairs in names.get("FLOWS", {}).items()}
+    for key, pairs in flows.items() if strict else ():
+        table, name = key if isinstance(key, tuple) and len(key) == 2 else ("", "")
+        type_ = names["TABLES"].get(table, {}).get(name, "")
+        values = {*enums.get(type_[0] if isinstance(type_, tuple) else type_, ())}
+        if not values or any(len(pair) != 2 or not values.issuperset(pair) for pair in pairs):
+            raise TypeError(f'FLOWS[{key!r}]: write ("Table", "field"): [("from", "to"), ...] with values of the enum of that field')
     known = {*SCALARS, *enums, *(f"ref {t}" for t in names["TABLES"])}
 
     def routines(kind: str) -> dict[str, Any]:
@@ -134,7 +142,7 @@ def app_from(names: dict[str, Any], rules: dict[str, Any]) -> App:
         functions=routines("FUNCTIONS"),
         invariants=dict(rules.get("INVARIANTS", {})),
         schema=Loose({}, enums),
-        flows={key: frozenset(map(tuple, pairs)) for key, pairs in names.get("FLOWS", {}).items()},
+        flows=flows,
         world=Db,
     )
 
@@ -149,7 +157,7 @@ def _bind(fn: Callable[..., Any], params: dict[str, str]) -> Callable[..., Any]:
     return call
 
 
-def load(root: str | Path, instead: str | None = None) -> App:
+def load(root: str | Path, instead: str | None = None, strict: bool = False) -> App:
     """Load `app.py` (or other source `instead` of it) and, if present, `invariants.py`, without leaving a cache.
 
     They may import a `library.py` that lies beside them."""
@@ -167,7 +175,7 @@ def load(root: str | Path, instead: str | None = None) -> App:
             spaces.append(module.__dict__)
     finally:
         sys.path.remove(str(root))
-    return app_from(*spaces)
+    return app_from(*spaces, strict)
 
 
 def undecided(question: str) -> Any:
@@ -191,7 +199,7 @@ def check(root: str | Path) -> tuple[bool, str]:
     if found := problems(root):
         return False, "\n".join(found)
     try:
-        app = load(root)
+        app = load(root, strict=True)
     except Exception as exc:  # noqa: BLE001 - shown to the author
         return False, f"cannot load the program: {type(exc).__name__}: {exc}"
     return check_app(app, root)

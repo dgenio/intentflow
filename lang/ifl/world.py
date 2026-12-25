@@ -139,6 +139,11 @@ class World:
     def read(self, table: str, id: str, name: str) -> Any:
         return self.state["t"][table][id][name]
 
+    def moved(self, place: tuple[str, str, str]) -> None:
+        """A row left this value (table, field, value) of its flow. The explorer wants to know, nobody else does."""
+        if (seen := getattr(self.env, "moved", None)) is not None:
+            seen.add(place)
+
     def exists(self, table: str, id: Any) -> None:
         if id not in self.state["t"][table]:
             raise Fail("not_found")
@@ -165,6 +170,8 @@ class World:
         flow = self.app.flows.get((table, name))
         if flow is not None and value != old and (old, value) not in flow:
             raise Violation(f"flow {table}.{name}", f"{id} went from {old} to {value}")
+        if flow is not None and value != old:
+            self.moved((table, name, old))
         rows[id] = {**rows[id], name: value}
 
     # -- effects
@@ -301,6 +308,8 @@ class Report:
     trace: list[str] = field(default_factory=list)
     #: hole -> (calls that stopped there, the first of them)
     undecided: dict[str, tuple[int, list[str]]] = field(default_factory=dict)
+    #: values that a flow allows to change and that no call changed
+    unused: list[str] = field(default_factory=list)
 
     def text(self) -> str:
         if self.violation:
@@ -310,6 +319,7 @@ class Report:
         lines = [f"no violation in {self.states} states, {self.calls} calls{note}"]
         for name, (calls, trace) in self.undecided.items():
             lines.append(f"  {calls} calls stopped at ?{name} and say nothing about what follows, first: {'; '.join(trace)}")
+        lines += [f"  no operation changes {value}, although the flow allows it" for value in self.unused]
         return "\n".join(lines)
 
 
@@ -321,6 +331,7 @@ class _Search:
         self.nested = False
         self.log: list[str] = []
         self.held: set[tuple] = set()  #: states in which every invariant held
+        self.moved: set[tuple] = set()  #: (table, field, value): some call took a row from this value of a flow to another
 
     def pick(self, n: int) -> int:
         if self.at == len(self.picks):
@@ -380,6 +391,70 @@ class _Search:
         return said
 
 
+class _Progress:
+    """Looks for rows whose flow says that they may still change, while no operation changes them any more.
+
+    A row counts as stuck if no sequence of `AHEAD` calls, all of them answered, moves it on. That is a violation if
+    other rows do get away from the same value. If none ever does, the flow promises something that is not written yet."""
+
+    AHEAD = 2
+
+    def __init__(self, app: App, calls: Any, search: _Search, fuel: int) -> None:
+        self.app, self.calls, self.search, self.fuel = app, calls, search, fuel
+        self.open = {key: {old for old, _ in pairs} for key, pairs in app.flows.items()}
+        self.known: set[tuple] = set()
+        self.last: dict[tuple, str] = {}  #: (table, field, value) -> the operation that last moved such a row
+        self.stuck: dict[tuple, tuple[str, list[str]]] = {}  #: the same -> the first row that is stuck there, and how
+
+    def look(self, state: State, trace: tuple[str, ...]) -> None:
+        if not self.open or (key := freeze(state)) in self.known:
+            return
+        self.known.add(key)
+        for (table, name), values in self.open.items():
+            for id, row in state["t"][table].items():
+                at = (table, name, row[name])
+                if row[name] in values and at not in self.stuck and not self.moves(state, (table, id, name), row[name], self.AHEAD):
+                    self.stuck[at] = (id, list(trace))
+
+    def verdict(self) -> tuple[tuple[str, str, list[str]] | None, list[str]]:
+        """The first dead end, and the changes that nothing makes."""
+        for (table, name, value), (id, trace) in self.stuck.items():
+            if (table, name, value) in self.search.moved:
+                text = f"{id} is stuck: its {name} is {encode(value)}, and no operation changes that any more"
+                return (f"flow {table}.{name}", text, trace), []
+        return None, [f"{table}.{name} from {encode(value)}" for table, name, value in self.stuck]
+
+    def moves(self, state: State, at: tuple[str, str, str], value: Any, ahead: int) -> bool:
+        table, id, name = at
+        first = self.last.get((table, name, value))
+        after = []
+        for op, args in sorted(self.calls(state), key=lambda call: call[0] != first):
+            for new in self.results(state, op, args):
+                if new is None or new["t"][table][id][name] != value:
+                    self.last[table, name, value] = op
+                    return True
+                after.append(new)
+        return ahead > 1 and any(self.moves(s, at, value, ahead - 1) for s in {freeze(s): s for s in after}.values())
+
+    def results(self, state: State, op: str, args: dict[str, Any]) -> Any:
+        """Every state that one call can lead to when all its effects are answered and nothing else runs.
+        None stands for a call that did not end properly."""
+        search = self.search
+        search.picks = []
+        while True:
+            after = copy_state(state)
+            search.at, search.faults, search.races, search.nested, search.log = 0, 0, 0, False, []
+            try:
+                run_call(self.app, after, op, args, search, self.fuel)
+                yield after
+            except Fail:
+                pass
+            except (Undecided, Violation, Exception):  # unknown, or wrong and reported by the search itself: no dead end
+                yield None
+            if not search.advance():
+                return
+
+
 def _args(args: dict[str, Any]) -> str:
     return ", ".join(f"{k}={encode(v)}" for k, v in args.items())
 
@@ -399,8 +474,9 @@ def explore(
     bounds: Bounds = Bounds(),
     invariants: set[str] | None = None,
     operations: set[str] | None = None,
+    progress: bool = False,
 ) -> Report:
-    """Breadth-first search for a shortest trace that breaks an invariant.
+    """Breadth-first search for a shortest trace that breaks an invariant or, with `progress`, leaves a row stuck.
 
     This is bounded testing of every combination within `bounds`, not a proof.
     """
@@ -433,8 +509,11 @@ def explore(
     queue = deque([(start, tuple(trace0), bounds.faults, bounds.races, 0)])
     seen = {(freeze(start), bounds.faults, bounds.races)}
     made = 0
+    settled = _Progress(app, calls, search, bounds.fuel) if progress else None
     while queue:
         state, trace, faults, races, depth = queue.popleft()
+        if settled:
+            settled.look(state, trace)
         if depth == bounds.depth:
             continue
         for op, args in calls(state):
@@ -474,11 +553,15 @@ def explore(
                 if key not in seen and not grown:
                     seen.add(key)
                     if len(seen) >= bounds.max_states:
-                        return Report(len(seen), made, False)
+                        dead_end, unused = settled.verdict() if settled else (None, [])
+                        return Report(len(seen), made, False, *(dead_end or ()), unused=unused)
                     queue.append((after, (*trace, line), search.faults, search.races, depth + 1))
                 if not search.advance():
                     break
-    return Report(len(seen), made, True, undecided=undecided)
+    dead_end, unused = settled.verdict() if settled else (None, [])
+    if dead_end:
+        return Report(len(seen), made, True, *dead_end)
+    return Report(len(seen), made, True, undecided=undecided, unused=unused)
 
 
 def explore_functions(

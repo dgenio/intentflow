@@ -120,3 +120,76 @@ def test_a_missing_declaration_is_a_problem_and_never_a_crash(path):
                 compile_program(broken)
             except ProgramError as exc:
                 assert name in str(exc), (name, str(exc))
+
+
+# -- rows that can never move on ----------------------------------------------
+
+JOB = """enum Status { waiting, running, done }
+table Job { status: Status = waiting, asked: bool = false
+  flow status: waiting -> running, running -> done, running -> waiting }
+effect work(job: ref Job) -> ok
+
+operation add() {
+  insert Job { }
+}
+operation start(job: ref Job) can work {
+  require job.status == waiting else bad_status
+  job.status = running
+  job.asked = true
+  perform work(job: job) {
+    ok { job.status = done }
+    unknown { }
+  }
+  job.asked = false
+}
+operation settle() {
+  for j in Job where j.status == running GUARD {
+    j.status = if any(w in work where w.job == j) then done else waiting
+  }
+}
+"""
+
+
+def stuck(source, **bounds):
+    app, _ = compile_program(parse_program(source))
+    return explore(app, bounds=Bounds(depth=3, **bounds), progress=True)
+
+
+def test_a_row_that_nothing_can_move_on_is_found():
+    # The mark `asked` keeps `settle` away from running jobs, and a crash leaves it set for ever.
+    report = stuck(JOB.replace("GUARD", "and not j.asked"))
+    assert report.violation == "flow Job.status"
+    assert report.detail == "Job-1 is stuck: its status is running, and no operation changes that any more"
+    assert report.trace[-1].endswith("crashes")
+
+
+def test_a_row_that_settling_moves_on_is_not_stuck():
+    assert stuck(JOB.replace("GUARD", "")).violation is None
+
+
+def test_without_faults_the_mark_does_no_harm():
+    assert stuck(JOB.replace("GUARD", "and not j.asked"), faults=0).violation is None
+
+
+def test_a_last_status_is_not_stuck_and_two_steps_are_enough():
+    source = """enum Door { locked, closed, open, gone }
+    table Room { door: Door = locked, key: bool = false
+      flow door: locked -> open, open -> gone }
+    operation add() { insert Room { } }
+    operation take_key(r: ref Room) { r.key = true }
+    operation enter(r: ref Room) { require r.key else no_key
+      if r.door == locked { r.door = open } }
+    operation leave(r: ref Room) { if r.door == open { r.door = gone } }"""
+    assert stuck(source).violation is None
+    report = stuck(source.replace("r.key = true", "r.key = false"))
+    assert report.violation is None and report.unused == ["Room.door from locked"]
+    # Another way out that is only open at first turns the same row into a dead end.
+    source = source.replace("r.key = true", "r.key = false").replace("insert Room { }", "let r = insert Room { }\n      if len(Room) == 1 { r.door = open }")
+    assert "Room-2 is stuck: its door is locked" in stuck(source).detail
+
+
+def test_a_way_out_that_breaks_a_rule_is_reported_as_that():
+    source = JOB.replace("GUARD", "") + "invariant never_done_unasked: all j in Job where j.status == waiting: not any(w in work where w.job == j)\n"
+    assert stuck(source).violation is None
+    wrong = source.replace("if any(w in work where w.job == j) then done else waiting", "waiting")
+    assert stuck(wrong).violation == "never_done_unasked"

@@ -122,6 +122,11 @@ input on which the remaining candidates differ. `fill` decides the hole.
    depth (4), with at most one lost answer or crash and one operation running at the same time, and at most two new rows
    per table. A violation is reported with the shortest sequence found.
 
+A **stuck row** is a violation too: some calls do take rows on from this value of a flow, but from the state reached no two
+calls, with every effect answered, take this row on. The usual cause is a mark such as `asking = true` that a crash leaves
+set for ever. If no call ever changes a value that the flow allows to change, `check` only says so: the operation may not be
+written yet.
+
 A law has one of four verdicts: *holds* on the inputs tried, *broken* with a small counterexample, *open* because it
 reaches a hole, or *untested* because no generated input satisfies its `where`. Untested is reported and is not a pass.
 
