@@ -1,0 +1,128 @@
+enum OrderStatus { open, confirmed, shipping, shipped, cancelled }
+
+# `stock` is what is on the shelf; `bought` is everything that ever arrived.
+table Product {
+  sku: text
+  price: int
+  stock: int = 0
+  bought: int = 0
+}
+
+table Order {
+  buyer: text
+  status: OrderStatus = open
+  flow status: open -> confirmed | cancelled, confirmed -> shipping | cancelled, shipping -> shipped | confirmed
+}
+
+# One product in an order. Its quantity is reserved until the order is shipped or cancelled.
+table Line {
+  order: ref Order
+  product: ref Product
+  qty: int
+}
+
+# Goods asked for from the supplier.
+table Purchase {
+  product: ref Product
+  qty: int
+  arrived: bool = false
+}
+
+# Hands an order to the carrier. Asking twice sends two parcels.
+effect dispatch(order: ref Order, address: text) -> ok | refused
+
+# Asks the supplier for goods. Asking twice buys twice.
+effect buy(purchase: ref Purchase, qty: int) -> ok | refused
+
+operation add_product(sku: text, price: int) -> ref Product
+operation open_order(buyer: text) -> ref Order
+operation add_line(order: ref Order, product: ref Product, qty: int) -> ref Line
+operation confirm(order: ref Order)
+operation cancel(order: ref Order)
+operation ship(order: ref Order, address: text)
+operation restock(product: ref Product, qty: int) -> ref Purchase
+operation receive(purchase: ref Purchase)
+operation settle()
+
+# Reserved by orders that are not finished.
+fact reserved(product: ref Product) -> int =
+  sum(l.qty for l in Line where l.product == product and l.order.status in [open, confirmed, shipping])
+
+fact available(product: ref Product) -> int = product.stock - reserved(product)
+
+fact total(order: ref Order) -> int = sum(l.qty * l.product.price for l in Line where l.order == order)
+
+# Everything a buyer has received so far, in money.
+fact spent(buyer: text) -> int = sum(total(o) for o in Order where o.buyer == buyer and o.status == shipped)
+
+# -- products and orders
+
+rule price_is_positive on add_product if price <= 0 refuse bad_price
+rule sku_is_free on add_product if any(p in Product where p.sku == sku) refuse sku_taken
+rule list_product on add_product add p = Product { sku: sku, price: price } return p
+
+rule buyer_has_a_name on open_order if len(trim(buyer)) == 0 refuse bad_buyer
+rule start_order on open_order add o = Order { buyer: buyer } return o
+
+rule only_open on add_line, confirm if order.status != open refuse bad_status
+rule quantity_is_positive on add_line, restock if qty <= 0 refuse bad_quantity after only_open
+rule in_stock on add_line if qty > available(product) refuse out_of_stock after only_open
+rule new_line on add_line
+  add l = Line { order: order, product: product, qty: qty }
+  return l
+# A product appears in an order once; adding it again raises its quantity.
+rule more_of_a_line on add_line
+  given l = find(l in Line where l.order == order and l.product == product)
+  instead of new_line
+  set l.qty += qty
+  return l
+
+rule has_lines on confirm if not any(l in Line where l.order == order) refuse empty_order after only_open
+rule confirm_order on confirm set order.status = confirmed
+
+rule not_under_way on cancel if order.status not in [open, confirmed] refuse bad_status
+rule cancel_order on cancel set order.status = cancelled
+
+# -- shipping
+
+rule only_confirmed on ship if order.status != confirmed refuse bad_status
+rule hand_over on ship
+  set order.status = shipping
+  perform dispatch(order: order, address: address)
+# While the carrier was answering, `settle` may have been quicker.
+rule parcel_left on dispatch ok if order.status == shipping set order.status = shipped
+rule parcel_refused on dispatch refused if order.status == shipping set order.status = confirmed
+rule goods_leave on Order.status = shipped as o
+  for l in Line where l.order == o
+  set l.product.stock -= l.qty
+
+# Settles orders whose dispatch was interrupted, by asking the carrier.
+rule settle_orders on settle
+  for o in Order where o.status == shipping
+  set o.status = if any(c in dispatch where c.order == o) then shipped else confirmed
+
+# -- supply
+
+rule ask_supplier on restock
+  add b = Purchase { product: product, qty: qty }
+  perform buy(purchase: b, qty: qty)
+  return b
+rule supplier_refused on buy refused fail supplier_refused
+rule supplier_agreed on buy ok nothing
+rule answer_lost on dispatch unknown, buy unknown nothing
+
+rule arrives_once on receive if purchase.arrived refuse already_received
+rule was_bought on receive if not any(c in buy where c.purchase == purchase) refuse never_bought after arrives_once
+rule goods_arrive on receive
+  set purchase.arrived = true
+  set purchase.product.stock += purchase.qty
+  set purchase.product.bought += purchase.qty
+
+invariant shipped_at_most_once: all o in Order: count(c in dispatch where c.order == o) <= 1
+invariant shipped_means_dispatched: all o in Order where o.status == shipped: any(c in dispatch where c.order == o)
+invariant dispatched_is_never_cancelled:
+  all o in Order where o.status in [open, cancelled]: not any(c in dispatch where c.order == o)
+invariant never_oversold: all p in Product: reserved(p) <= p.stock
+invariant stock_adds_up:
+  all p in Product: p.stock + sum(l.qty for l in Line where l.product == p and l.order.status == shipped) == p.bought
+invariant one_line_per_product: all a in Line: count(b in Line where b.order == a.order and b.product == a.product) == 1
