@@ -7,9 +7,7 @@ references work from.
 
 from __future__ import annotations
 
-import builtins
 import difflib
-import keyword
 import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
@@ -64,7 +62,8 @@ class _Bad(Exception):
 
 
 def pyname(name: str) -> str:
-    return f"{name}_" if keyword.iskeyword(name) or hasattr(builtins, name) or name in ("db", "S", "B") else name
+    """A program's variables cannot collide with Python's names or with ours."""
+    return f"v_{name}"
 
 
 def ends(body: list[Stmt]) -> bool:
@@ -72,10 +71,19 @@ def ends(body: list[Stmt]) -> bool:
     if not body:
         return False
     last = body[-1]
-    if last["do"] in ("return", "fail"):
+    if last["do"] in ("return", "fail", "break", "continue"):
         return True
+    if last["do"] == "while":
+        return last["cond"] == "true" and not leaves(last["body"])
     inner = blocks(last).values()
     return last["do"] in ("if", "match", "perform") and bool(inner) and all(map(ends, inner))
+
+
+def leaves(body: list[Stmt]) -> bool:
+    """Is there a `break` in this block that leaves the loop around it?"""
+    return any(
+        s["do"] == "break" or s["do"] not in ("while", "for") and any(map(leaves, blocks(s).values())) for s in body
+    )
 
 
 class Compiler:
@@ -87,7 +95,7 @@ class Compiler:
         self.here, self.line = "", None
         self.now = Facts()
         self.at: tuple[Any, Any] = ({}, "")
-        self.temps = 0
+        self.temps = self.loops = 0
         self.source = self.run()
 
     # -- reporting
@@ -223,7 +231,7 @@ class Compiler:
         elif kind == "named" and type_[1] in self.p["records"]:
             fields = self.p["records"][type_[1]]["fields"]
             self.member(type_[1], name, fields, "field")
-            result, code = parse_type(fields[name]), f"{code}.{name}"
+            result, code = parse_type(fields[name]), f"{code}[{[*fields].index(name)}]"
         else:
             raise self.bad(f"`.{name}`: {show_type(type_)} has no fields" + self.unwrap(type_))
         self.use((type_[1], name), pos=pos)
@@ -270,7 +278,8 @@ class Compiler:
         if name == "len" and got[0][0][0] not in ("list", "map", "text"):
             raise self.bad(f"len needs a list, map or text, not {show_type(got[0][0])}")
         if None in result:
-            raise self.bad(f"{name}: the key or value does not match the map's type")
+            raise self.bad(f"{name}: the key or value does not fit {show_type(got[0][0])}" + self.unwrap(got[0][0]))
+        self.now.partial |= name == "put" and result[0] == "list"
         return result, head + ", ".join(code for _, code in got) + ")"
 
     def x_record(self, node: Expr, scope: Scope, want: Type | None) -> tuple[Type, str]:
@@ -279,7 +288,7 @@ class Compiler:
             extra = "; use `insert` for a table row" if name in self.p["tables"] else ""
             raise self.bad(f"unknown record {name!r}{extra or self.hint(name, self.p['records'])}")
         self.use((name,), pos=pos)
-        fields, codes = self.p["records"][name]["fields"], []
+        fields, codes = self.p["records"][name]["fields"], {}
         for key, value, key_pos in pairs:
             self.member(name, key, fields, "field")
             self.use((name, key), pos=key_pos)
@@ -287,10 +296,10 @@ class Compiler:
             type_, code = self.expr(value, scope, need)
             if not fits(type_, need):
                 raise self.bad(f"{name}.{key} is {show_type(need)}, not {show_type(type_)}" + self.unwrap(type_, need))
-            codes.append(f"{key}={code}")
+            codes[key] = code
         if missing := set(fields) - {k for k, _, _ in pairs}:
             raise self.bad(f"{name} needs {', '.join(sorted(missing))}")
-        return ("named", name), f"S[{name!r}]({', '.join(codes)})"
+        return ("named", name), f"S[{name!r}]({', '.join(codes[f] for f in fields)})"
 
     def common(self, nodes: Iterable[Expr], scope: Scope, want: Type | None, what: str) -> tuple[Type, list[str]]:
         """Check several expressions that must agree on one type."""
@@ -399,15 +408,15 @@ class Compiler:
         return BOOL, f"all({self.boolean(node[3], inner)} {loop})"
 
     def x_each(self, node: Expr, scope: Scope, want: Type | None) -> tuple[Type, str]:
-        _, value, var, source, cond, key, desc = node
+        _, value, var, source, cond, keys = node
         inner, _, loop = self.each(var, source, cond, scope)
         type_, code = self.expr(value, inner, want[1] if want and want[0] == "list" else None)
-        if key:
+        name = pyname(var)
+        for key, desc in reversed(keys):  # sorting is stable, so the first key goes last
             key_type, by = self.expr(key, inner)
             if key_type not in (INT, TEXT, BOOL):
                 raise self.bad(f"cannot sort by {show_type(key_type)}" + self.unwrap(key_type))
-            name = pyname(var)
-            loop = f"for {name} in sorted(({name} {loop}), key=lambda {name}: {by}, reverse={bool(desc)})"
+            loop = f"for {name} in sorted(({name} {loop}), key=lambda {name}: {by}, reverse={desc})"
         return ("list", type_), f"tuple({code} {loop})"
 
     def x_map_each(self, node: Expr, scope: Scope, want: Type | None) -> tuple[Type, str]:
@@ -452,7 +461,7 @@ class Compiler:
                     scope.setdefault(stmt["name"], ANY)
             if ends([stmt]) and i + 1 < len(body):
                 self.here = f"{self.owner}/{body[i + 1].get('id', '?')}"
-                self.problem("this can never run: every path before it returns or fails")
+                self.problem("this can never run: every path before it leaves")
                 break
         return out or ["    pass"]
 
@@ -506,15 +515,15 @@ class Compiler:
             raise self.bad(f"unknown table {table!r}" + self.hint(table, self.p["tables"]))
         self.use((table,), stmt, "table")
         fields = self.p["tables"][table]["fields"]
-        args = ""
+        args = []
         for name in list(values):
             self.member(table, name, fields, "field")
             self.use((table, name), values, name, -1)
-            args += f", {name}={self.typed(values, name, parse_type(fields[name]['type']), scope)[1]}"
+            args.append(f"{name!r}: {self.typed(values, name, parse_type(fields[name]['type']), scope)[1]}")
         if missing := [n for n, f in fields.items() if n not in values and "default" not in f]:
             raise self.bad(f"insert into {table} needs {', '.join(missing)}")
         self.now.writes |= {f"{table}.*", *(f"{table}.{n}" for n in fields)}
-        return [f"{self.declare(stmt, scope, ('ref', table))}db.insert({table!r}{args})"]
+        return [f"{self.declare(stmt, scope, ('ref', table))}db.insert({table!r}, **{{{', '.join(args)}}})"]
 
     def s_set(self, stmt: Stmt, scope: Scope) -> list[str]:
         self.changes("change rows")
@@ -538,7 +547,8 @@ class Compiler:
         if missing := [n for n in params if n not in given]:
             raise self.bad(f"{owner} needs {', '.join(missing)}")
         for name, type_ in params.items():
-            codes.append(f"{name}={self.typed(given, name, parse_type(type_), scope)[1]}")
+            code = self.typed(given, name, parse_type(type_), scope)[1]
+            codes.append(f"{name!r}: {code}" if stmt["do"] == "perform" else code)  # calls go by position
         return ", ".join(codes)
 
     def s_call(self, stmt: Stmt, scope: Scope) -> list[str]:
@@ -580,7 +590,20 @@ class Compiler:
 
     def s_while(self, stmt: Stmt, scope: Scope) -> list[str]:
         cond = self.typed(stmt, "cond", BOOL, scope)[1]
-        return [f"while {cond}:", "    db.tick()", *self.block(stmt["body"], scope)]
+        return [f"while {cond}:", "    db.tick()", *self.loop(stmt, scope)]
+
+    def loop(self, stmt: Stmt, scope: Scope) -> list[str]:
+        self.loops += 1
+        body = self.block(stmt["body"], scope)
+        self.loops -= 1
+        return body
+
+    def s_break(self, stmt: Stmt, scope: Scope) -> list[str]:
+        if not self.loops:
+            raise self.bad(f"`{stmt['do']}` is only possible inside `for` or `while`")
+        return [stmt["do"]]
+
+    s_continue = s_break
 
     def s_for(self, stmt: Stmt, scope: Scope) -> list[str]:
         type_, source = self.typed(stmt, "source", None, scope)
@@ -591,7 +614,7 @@ class Compiler:
         name = self.declare(stmt, inner, type_[1])[:-3]
         if "where" in stmt:
             source = f"tuple({name} for {name} in {source} if {self.typed(stmt, 'where', BOOL, inner)[1]})"
-        return [f"for {name} in {source}:", *self.block(stmt["body"], inner)]
+        return [f"for {name} in {source}:", *self.loop(stmt, inner)]
 
     def cases(self, stmt: Stmt, names: dict[str, list[Type]], what: str, scope: Scope, test: Any) -> list[str]:
         """An if-chain with one branch for each of `names`, all required."""
@@ -644,7 +667,7 @@ class Compiler:
         for case in stmt["cases"]:
             self.use((name, case["case"]), case, "case")
         self.temps += 1
-        first = f"m{self.temps} = db.perform({name!r}{', ' if args else ''}{args})"
+        first = f"m{self.temps} = db.perform({name!r}, **{{{args}}})"
         outcomes: dict[str, list[Type]] = {o: [] for o in [*effect["outcomes"], "unknown"]}
         return [first, *self.cases(stmt, outcomes, name, scope, lambda m, n: f"{m} == {n!r}")]
 
@@ -788,7 +811,9 @@ class Compiler:
         if not decl.get("ensures"):
             return "\n".join([f"def f_{name}(db{params}):", *body, ""])
         self.now.partial = True
-        lines = [f"def f_{name}(db{params}):", *(f"    {line}" for line in ["def body():", *body]), "    result = body()"]
+        if "result" in decl["params"]:
+            self.problem("a parameter cannot be called `result` here: `ensures` uses it for what is returned")
+        lines = [f"def f_{name}(db{params}):", *(f"    {line}" for line in ["def body():", *body]), "    v_result = body()"]
         # A `var` parameter does not exist, so the closure reads parameters only.
         inner = {**scope, "result": returns} if returns else scope
         for i, text in enumerate(decl["ensures"]):
@@ -797,7 +822,7 @@ class Compiler:
                 lines += [f"    if not {code}:", f"        raise Violation({f'ensures of {name}'!r}, {text!r})"]
             except _Bad:
                 pass
-        return "\n".join([*lines, "    return result", ""])
+        return "\n".join([*lines, "    return v_result", ""])
 
     def close_facts(self) -> None:
         """Add to each declaration what the things it calls can do."""

@@ -27,7 +27,7 @@ WORDS = {
 }  # fmt: skip
 RESERVED = {
     "let", "var", "if", "then", "else", "for", "in", "where", "by", "desc", "while", "match", "return", "fail", "require",
-    "perform", "call", "insert", "and", "or", "not", "implies", "all", "true", "false", "none", "some", "result",
+    "break", "continue", "perform", "call", "insert", "and", "or", "not", "implies", "all", "true", "false", "none", "some",
     "unknown", *WORDS,
 }  # fmt: skip
 AGGREGATES = ("count", "sum", "any", "find", "min", "max")
@@ -152,15 +152,6 @@ class Parser:
             self.wrap()
             self.expect("else")
             return ("if", cond, yes, self.expr())
-        if self.peek("all") and self.tokens[self.i + 1][1] != "(":
-            self.i += 1
-            var = self.name()
-            self.expect("in")
-            source = self.disjunction()
-            cond = self.disjunction() if self.accept("where") else None
-            self.expect(":")
-            body = self.expr()
-            return ("all", var, source, ("bin", "implies", cond, body) if cond else body)
         left = self.disjunction()
         if self.accept("implies"):
             return ("bin", "implies", left, self.expr())
@@ -168,7 +159,7 @@ class Parser:
 
     def chain(self, ops: tuple[str, ...], below: Any) -> Expr:
         left = below()
-        while self.peek(*ops):
+        while self.peek(*ops) and self.tokens[self.i + 1][1] != "=":  # `x += 1` is a statement
             op = self.tok[1]
             self.i += 1
             self.wrap()
@@ -179,9 +170,25 @@ class Parser:
         left = self.chain(("or",), lambda: self.chain(("and",), self.negation))
         return ("or_else", left, self.disjunction()) if self.accept("??") else left
 
+    def quantifier(self) -> Expr:
+        """`all x in xs [where c]: body`, or the same in parentheses"""
+        closed = self.accept("(")
+        var = self.name()
+        self.expect("in")
+        source = self.disjunction()
+        cond = self.disjunction() if self.accept("where") else None
+        self.expect(":")
+        body = self.expr()
+        if closed:
+            self.wrap()
+            self.expect(")")
+        return ("all", var, source, ("bin", "implies", cond, body) if cond else body)
+
     def negation(self) -> Expr:
         if self.accept("not"):
             return ("not", self.negation())
+        if self.accept("all"):
+            return self.quantifier()
         left = self.additive()
         if self.peek(*_COMPARE):
             op = self.tok[1]
@@ -237,9 +244,7 @@ class Parser:
                 return ("bool", text == "true")
             if text == "none":
                 return ("none",)
-            if text == "all" and self.peek("("):
-                raise SyntaxProblem("write `all x in xs: <condition>`", line)
-            if text == "result" or text not in RESERVED:
+            if text not in RESERVED:
                 if self.accept("("):
                     return self.aggregate(text, pos) if text in AGGREGATES else self.applied(text, pos)
                 if text[0].isupper() and self.peek("{"):
@@ -291,13 +296,18 @@ class Parser:
         self.wrap()
         if self.accept("for"):
             var, source, cond = self.tail()
-            key = self.disjunction() if self.accept("by") else None
-            desc = bool(key) and self.accept("desc")
+            keys = [self.sort_key()] if self.accept("by") else []
+            while keys and self.accept(","):
+                self.wrap()
+                keys.append(self.sort_key())
             self.wrap()
             self.expect("]")
-            return ("each", first, var, source, cond, key, desc)
+            return ("each", first, var, source, cond, tuple(keys))
         self.accept(",")
         return ("list", (first, *self.items("]", self.expr)))
+
+    def sort_key(self) -> tuple[Expr, bool]:
+        return self.disjunction(), self.accept("desc")
 
     def map(self) -> Expr:
         def pair() -> tuple[Expr, Expr]:
@@ -407,15 +417,25 @@ class Parser:
             return {"do": "return", "value": self.value()}
         if self.accept("fail"):
             return {"do": "fail", "code": self.name("an error code")}
+        if self.peek("break", "continue"):
+            self.i += 1
+            return {"do": self.tokens[self.i - 1][1]}
         target = self.expr()
+        step = self.peek("+", "-", "*") and self.tokens[self.i + 1][1] == "=" and self.tok[1]
+        self.i += bool(step)
         if not self.accept("="):
             hint = " (use `call name(arg: value)` to run an operation)" if target[0] == "call" else ""
             raise SyntaxProblem(f"`{show(target)}` is an expression, not a statement{hint}", line)
+        value = self.expr()
+        if step:  # `x += 1` is `x = x + 1`
+            value = ("bin", step, target, value)
+        if target[0] == "index":  # `m[k] = v` is `m = put(m, k, v)`
+            target, value = target[1], ("call", "put", (target[1], target[2], value), target[2][-1] if target[2] else 0)
         if target[0] == "name":
-            return {"do": "assign", "name": target[1], "value": self.value()}
+            return {"do": "assign", "name": target[1], "value": show(value)}
         if target[0] == "field":
-            return {"do": "set", "row": show(target[1]), "field": target[2], "value": self.value()}
-        raise SyntaxProblem("only a `var` or a row's field can be assigned", line)
+            return {"do": "set", "row": show(target[1]), "field": target[2], "value": show(value)}
+        raise SyntaxProblem("only a `var`, a row's field, or one entry of either can be assigned", line)
 
     def cases(self, what: str) -> list[dict[str, Any]]:
         self.expect("{")
@@ -659,9 +679,9 @@ def show(node: Expr, outer: int = 0) -> str:
     elif kind == "map":
         text = f"{{{', '.join(f'{show(k, 2)}: {show(v)}' for k, v in node[1])}}}"
     elif kind == "each":
-        _, value, var, source, cond, key, desc = node
-        by = f" by {show(key, 2)}{' desc' if desc else ''}" if key else ""
-        text = f"[{show(value)} for {_tail(var, source, cond, 2 if key else 0)}{by}]"
+        _, value, var, source, cond, keys = node
+        by = " by " + ", ".join(show(key, 2) + " desc" * desc for key, desc in keys) if keys else ""
+        text = f"[{show(value)} for {_tail(var, source, cond, 2 if keys else 0)}{by}]"
     elif kind == "map_each":
         _, key, value, var, source, cond = node
         text = f"{{{show(key, 2)}: {show(value)} for {_tail(var, source, cond)}}}"
@@ -687,6 +707,11 @@ def _pairs(values: dict[str, str]) -> str:
 def print_statement(stmt: Stmt) -> str:
     """The first line of a statement, without the blocks under it."""
     do = stmt["do"]
+    if do in ("assign", "set") and stmt["value"].startswith("put("):
+        target = stmt["name"] if do == "assign" else f"{stmt['row']}.{stmt['field']}"
+        value = parse_expr(stmt["value"])
+        if value[:2] == ("call", "put") and len(value[2]) == 3 and show(value[2][0]) == target:
+            return f"{target}[{show(value[2][1])}] = {show(value[2][2])}"
     let = f"let {stmt['name']} = " if stmt.get("name") and do in ("insert", "call") else ""
     if do in ("let", "var"):
         type_ = f": {stmt['type']}" if "type" in stmt else ""
@@ -705,6 +730,8 @@ def print_statement(stmt: Stmt) -> str:
         "while": "while {cond}",
         "match": "match {value}",
         "fail": "fail {code}",
+        "break": "break",
+        "continue": "continue",
         "return": "return {value}" if "value" in stmt else "return",
         "perform": f"perform {stmt.get('effect')}({_pairs(stmt.get('args', {}))})",
     }[do].format_map({k: v for k, v in stmt.items() if isinstance(v, str)})

@@ -37,12 +37,24 @@ invariant one_open: all c in Customer: count(o in Order where o.customer == c an
 
 **Types:** `int`, `text`, `bool`, a record or enum name, `ref Table`, `[T]`, `{K: V}`, and `T?` for a value that may be `none`.
 
-**Statements:** `let x = e`; `var x = e`, then `x = e`; `row.field = e`; `let r = insert Order { customer: c, lines: [] }`; `let y = call other_operation(arg: e)`; `require cond else code`; `fail code`; `return e`; `if c { } else if d { } else { }`; `for x in xs where c { }`; `while c { }`; `match e { circle(r) { } square(s) { } }`, or `some(x)` and `none` for `T?`. A `match` or `perform` must handle every case. Names cannot be reused inside a routine.
+**Statements:** `let x = e` (fixed); `var x = e`, then `x = e` or `x += e`; `m[key] = e` and `xs[i] = e` for a `var` or a row's field; `row.field = e`; `let r = insert Order { customer: c, lines: [] }`; `let y = call other_operation(arg: e)`; `require cond else code`; `fail code`; `return e`; `if c { } else if d { } else { }`; `for x in xs where c { }`; `while c { }`; `break`, `continue`; `match e { circle(r) { } square(s) { } }`, or `some(x)` and `none` for `T?`. A `match` or `perform` must handle every case. A name cannot be declared again while it is still visible. One statement per line.
 
-**Expressions:** `+ - * / %` (`/` rounds down), `== != < <= > >=`, `and or not implies`, `x in xs`, `if c then a else b`.
-Lists: `[f(x) for x in xs where c by key desc]`, `count(x in xs where c)`, `any(x in xs where c)`, `sum(e for x in xs where c)`, `min(e for x in xs)`, `find(x in xs where c)`, `all x in xs: c`. A table name is the list of its rows; an effect name is the list of its applied calls.
-`find`, `min`, `max` over a list, `xs[i]` and `m[key]` give a `T?`. Use `e ?? default`, `let x = e else error_code`, or `match`.
-Built in: `len abs min max range(a, b) str parse_int split words join(xs, sep) trim lower upper replace contains(text, part) starts_with slice(xs, from, to) reverse distinct keys values put(map, key, value)`.
+**Expressions:** `+ - * / %` (`/` rounds down, `-x` negates), `== != < <= > >=`, `and or not implies`, `x in xs`, `x not in xs`, `if c then a else b`. `+` also joins texts and lists: `xs + [x]`.
+Lists: `[f(x) for x in xs where c by key desc, other_key]`, `count(x in xs where c)`, `any(x in xs where c)`, `sum(e for x in xs where c)`, `min(e for x in xs)`, `find(x in xs where c)`, `all(x in xs: c)`. Maps: `{}`, `{"a": 1}`, `{k: f(k) for k in xs}`; go through `keys(m)`. A table name is the list of its rows; an effect name is the list of its applied calls.
+`find`, `min`, `max` over a list, `xs[i]`, `text[i]` and `m[key]` give a `T?`. Use `e ?? default`, `let x = e else error_code`, or `match`.
+Built in: `len abs min(a, b) max(a, b) range(from, to) str parse_int split(text, sep) words join(xs, sep) trim lower upper replace(text, old, new) contains(text, part) starts_with slice(xs, from, to) reverse distinct keys values put(map, key, value)`.
+Functions may call themselves and each other, and may `fail`: the failure ends the whole request. That is the complete language; there are no imports, lambdas or generics.
+
+```
+# The most frequent words, most frequent first; ties alphabetically.
+fn top(source: text, n: int) -> [text] {
+  var seen: {text: int} = {}
+  for w in words(lower(source)) {
+    seen[w] = (seen[w] ?? 0) + 1
+  }
+  return slice([w for w in keys(seen) by seen[w] ?? 0 desc, w], 0, n)
+}
+```
 
 `ensures result >= 0` between a routine's header and its `{` is checked whenever it returns.
 

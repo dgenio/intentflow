@@ -26,6 +26,10 @@ class _Return(Exception):
         self.value = value
 
 
+class _Leave(Exception):
+    """`break` or `continue`"""
+
+
 class Interpreter:
     def __init__(self, program: Program, compiled: Compiler, app: App) -> None:
         self.p, self.app = program, app
@@ -109,9 +113,9 @@ class Interpreter:
         if kind == "all":
             return all(self.expr(w, node[3], e) for e in self.envs(w, node[1], node[2], None, env))
         if kind == "each":
-            _, value, var, source, cond, key, desc = node
+            _, value, var, source, cond, keys = node
             found = self.envs(w, var, source, cond, env)
-            if key:
+            for key, desc in reversed(keys):
                 found.sort(key=lambda e: self.expr(w, key, e), reverse=desc)
             return tuple(self.expr(w, value, e) for e in found)
         if kind == "map_each":
@@ -132,16 +136,28 @@ class Interpreter:
     def block(self, w: World, body: list[Stmt], env: Env) -> None:
         """Run a block. Names it declares vanish after it; assignments stay."""
         inner = dict(env)
-        for stmt in body:
-            self.statement(w, stmt, inner)
-        for name in env:
-            env[name] = inner[name]
+        try:
+            for stmt in body:
+                self.statement(w, stmt, inner)
+        finally:
+            for name in env:
+                env[name] = inner[name]
+
+    def leaves(self, w: World, body: list[Stmt], env: Env) -> bool:
+        """Run a loop's body once. Did it `break`?"""
+        try:
+            self.block(w, body, env)
+        except _Leave as how:
+            return how.args[0] == "break"
+        return False
 
     def cases(self, w: World, s: Stmt, name: str, values: Any, env: Env) -> None:
         case = next(c for c in s["cases"] if c["case"] == name)
         inner = {**env, **dict(zip(case.get("binds", []), values))}
-        self.block(w, case["body"], inner)
-        env.update({k: inner[k] for k in env})
+        try:
+            self.block(w, case["body"], inner)
+        finally:
+            env.update({k: inner[k] for k in env})
 
     def statement(self, w: World, s: Stmt, env: Env) -> None:
         do = s["do"]
@@ -168,13 +184,18 @@ class Interpreter:
         elif do == "while":
             while self.text(w, s, "cond", env):
                 w.tick()
-                self.block(w, s["body"], env)
+                if self.leaves(w, s["body"], env):
+                    break
         elif do == "for":
             items = [{s["name"]: item} for item in self.text(w, s, "source", env)]
             for item in [i for i in items if "where" not in s or self.text(w, s, "where", {**env, **i})]:
                 inner = {**env, **item}
-                self.block(w, s["body"], inner)
+                left = self.leaves(w, s["body"], inner)
                 env.update({k: inner[k] for k in env})
+                if left:
+                    break
+        elif do in ("break", "continue"):
+            raise _Leave(do)
         elif do == "match":
             value = self.text(w, s, "value", env)
             names = {c["case"] for c in s["cases"]}

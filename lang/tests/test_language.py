@@ -258,3 +258,108 @@ def test_printed_expressions_mean_the_same():
         node = random_expr(rng, 4)
         assert bare(parse_expr(show(node))) == bare(node)
         assert run(f"fn f(a: int, b: int) -> int {{ return {show(node)} }}", "f", a=3, b=5) is not None
+
+
+def test_names_cannot_collide_with_generated_code():
+    """Variables called like Python words, helpers or generated temporaries."""
+    nasty = ["f_total", "m1", "m2", "at", "body", "db", "S", "B", "Fail", "from", "class", "tuple", "v_x", "Map", "result"]
+    source = "enum E { a(n: int), b }\nfn total(x: int) -> int { return x + 1 }\n" + "\n".join(
+        f"""fn use_{i}({name}: int, e: E, xs: [int]) -> int {{
+          match e {{ a(n) {{ match e {{ a(k) {{ return total({name}) + n + k + (xs[0] ?? 0) }} b {{ return 0 }} }} }}
+                     b {{ return max({name}, 0) }} }}
+        }}"""
+        for i, name in enumerate(nasty)
+    )
+    for i, name in enumerate(nasty):
+        assert run(source, f"use_{i}", **{name: 3, "e": {"a": {"n": 10}}, "xs": [100]}) == 124
+    assert run("fn f(body: int) -> int ensures result > body { return body + 1 }", "f", body=1) == 2
+    assert "called `result`" in problems("fn f(result: int) -> int ensures result > 0 { return 1 }")
+
+
+def test_break_continue_and_endless_loops():
+    source = """
+    fn first_gap(xs: [int]) -> int {
+      var i = 0
+      while true {
+        if i not in xs { return i }
+        i += 1
+      }
+    }
+    fn odd_sum(xs: [int], stop: int) -> int {
+      var n = 0
+      for x in xs {
+        if x == stop { break }
+        if x % 2 == 0 { continue }
+        for y in [x, 0] { if y == 0 { break }
+ n += y }
+      }
+      return n
+    }
+    """
+    assert run(source, "first_gap", xs=[0, 1, 3]) == 2
+    assert run(source, "odd_sum", xs=[1, 2, 3, 9, 5], stop=9) == 4
+    assert "only possible inside" in problems("fn f() -> int { break }")
+    assert "does not return" in problems("fn f() -> int { while true { break } }")
+    assert "never run" in problems("fn f() -> int { while true { continue\n return 1 } }")
+
+
+@pytest.mark.parametrize(
+    "expr, type_, expected",
+    [
+        ('[w for w in ["bb", "a", "cc", "d"] by len(w) desc, w]', "[text]", ["bb", "cc", "a", "d"]),
+        ('[w for w in ["bb", "a", "cc", "d"] by len(w), w desc]', "[text]", ["d", "a", "cc", "bb"]),
+        ("true and all x in [1, 2]: x > 0", "bool", True),
+        ("not all(x in [1, 2]: x > 1) or false", "bool", True),
+        ('"abc"[1] ?? "?"', "text", "b"),
+    ],
+)
+def test_familiar_forms(expr, type_, expected):
+    assert value(expr, type_) == expected
+
+
+def test_entries_of_maps_and_lists_can_be_assigned():
+    source = """
+    table T { m: {text: int} }
+    fn f() -> [int] {
+      var m = {"a": 1}
+      var xs = [1, 2, 3]
+      m["b"] = 5
+      xs[1] = (m["b"] ?? 0) * 2
+      return xs + values(m)
+    }
+    fn g(i: int) -> [int] {
+      var xs = [1]
+      xs[i] = 2
+      return xs
+    }
+    operation o() -> {text: int} {
+      let t = insert T { m: {} }
+      t.m["k"] = 1
+      return t.m
+    }"""
+    assert run(source, "f") == [1, 10, 3, 1, 5]
+    assert run(source, "o") == {"k": 1}
+    assert run(source, "g", i=0) == [2]
+    with pytest.raises(IndexError):
+        run(source, "g", i=1)
+    assert 'm["b"] = 5' in print_program(parse_program(source))
+    assert "does not fit" in problems('fn f() -> [int] { var xs = [1]\n xs["a"] = 1\n return xs }')
+
+
+def test_python_words_as_field_and_parameter_names():
+    source = """
+    record R { from: int, class: text, count2: int, index: int }
+    enum V { x(from: int, index: int), y }
+    table T { from: int, class: text, id: int, items: int }
+    effect move(from: int, class: text) -> ok
+    fn f(from: int) -> int {
+      let r = R { from: from, class: "c", count2: 1, index: 7 }
+      match x(r.from, r.index) { x(a, b) { return a + b + r.index } y { return 0 } }
+    }
+    operation o(class: text) -> int can move {
+      let t = insert T { from: 1, class: class, id: 3, items: 4 }
+      perform move(from: t.from, class: t.class) { ok { } unknown { } }
+      return t.id + t.items + count(c in move where c.from == 1 and c.class == class)
+    }"""
+    assert run(source, "f", **{"from": 3}) == 17
+    assert run(source, "o", ["ok"], **{"class": "k"}) == 8

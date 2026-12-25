@@ -111,7 +111,7 @@ def shape(name: str, fields: Any, variant: bool = False) -> type:
     def new(cls: type, *values: Any, **named: Any) -> Any:
         return tuple.__new__(cls, values or [named[f] for f in names])
 
-    return type(name, (tuple,), {"__slots__": (), "__new__": new, **getters, "names_": names, "variant_": variant})
+    return type(name, (tuple,), {"__slots__": (), "__new__": new, **getters, " names": names, " variant": variant})
 
 
 def variant(value: Any) -> str:
@@ -122,9 +122,9 @@ def encode(value: Any) -> Any:
     """Runtime value to JSON. A variant with fields becomes {"name": {...}}."""
     if isinstance(value, dict):
         return {str(encode(k)): encode(v) for k, v in value.items()}
-    if hasattr(value, "names_"):
-        fields = {k: encode(v) for k, v in zip(value.names_, value)}
-        return {type(value).__name__: fields} if value.variant_ else fields
+    if hasattr(value, " names"):
+        fields = {k: encode(v) for k, v in zip(getattr(value, " names"), value)}
+        return {type(value).__name__: fields} if getattr(value, " variant") else fields
     if isinstance(value, (tuple, list)):
         return [encode(v) for v in value]
     return value
@@ -222,8 +222,20 @@ def _parse_int(text: str) -> int | None:
     return int(text) if re.fullmatch(r"\s*[+-]?[0-9]+\s*", text) else None
 
 
-def _put(m: Map, key: Any, value: Any) -> Map:
-    return Map({**m, key: value})
+def _put(old: Any, key: Any, value: Any) -> Any:
+    """A map or list with one entry replaced. A list does not grow."""
+    if isinstance(old, dict):
+        return Map({**old, key: value})
+    if not 0 <= key < len(old):
+        raise IndexError(f"there is no element {key} in a list of {len(old)}")
+    return (*old[:key], value, *old[key + 1 :])
+
+
+def _put_type(types: list[Type]) -> Type:
+    kind = types[0][0]
+    if kind == "map":
+        return ("map", join(types[0][1], types[1]), join(types[0][2], types[2]))
+    return ("list", join(types[0][1], types[2]) if types[1] == ("int",) else None) if kind == "list" else ("any", None)
 
 
 _A = ("any",)
@@ -252,5 +264,5 @@ BUILTINS: dict[str, tuple[tuple[Type, ...], Any, Callable[..., Any]]] = {
     "distinct": ((("list", _A),), lambda ts: ts[0], lambda xs: tuple(dict.fromkeys(xs))),
     "keys": ((("map", _A, _A),), lambda ts: ("list", ts[0][1]), lambda m: tuple(m)),
     "values": ((("map", _A, _A),), lambda ts: ("list", ts[0][2]), lambda m: tuple(m.values())),
-    "put": ((("map", _A, _A), _A, _A), lambda ts: ("map", join(ts[0][1], ts[1]), join(ts[0][2], ts[2])), _put),
+    "put": ((_A, _A, _A), _put_type, _put),
 }
