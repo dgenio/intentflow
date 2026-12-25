@@ -5,7 +5,7 @@
 
 ## In short
 
-- **The new check did not beat one sentence.** Agents disclosed 21 of 24 open points without help, 24 of 24 when the job description asked for it
+- **The new check did not beat one sentence.** Agents disclosed 21 of 24 open points with only the line that every guide contains, 24 of 24 when the job description asked for it
   in one sentence, and 24 of 24 when the tool showed them the choices with examples.
 - **So the sentence is the better design.** The check costs 10% more output tokens and 330 lines of code. It is now off unless somebody
   asks for it (`edit --ask`), and the guides of both languages contain the sentence.

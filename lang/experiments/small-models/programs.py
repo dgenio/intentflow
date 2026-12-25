@@ -1,8 +1,8 @@
-"""Random programs over 4-bit values, and eight ways to write the same program down.
+"""Random programs over 3-bit values, and eight ways to write the same program down.
 
 A program is a tuple of nodes in evaluation order. A node is (operation, source, ...). A source is a name: "a" and "b" are the
-inputs, "1" "2" "3" "8" are constants, and an integer is the result of an earlier node. The last node is the result. Every operation is
-total, so every program has a table of 256 results, and two programs mean the same if and only if their tables are equal.
+inputs, "1" "2" "3" "4" are constants, and an integer is the result of an earlier node. The last node is the result. Every operation is
+total, so every program has a table of 64 results, and two programs mean the same if and only if their tables are equal.
 """
 
 import random
@@ -10,15 +10,15 @@ from collections import Counter
 
 import numpy as np
 
-A, B = (np.repeat(np.arange(16), 16), np.tile(np.arange(16), 16))
-LEAVES = {"a": A, "b": B, **{c: np.full(256, int(c)) for c in "1238"}}
+A, B = (np.repeat(np.arange(8), 8), np.tile(np.arange(8), 8))
+LEAVES = {"a": A, "b": B, **{c: np.full(64, int(c)) for c in "1234"}}
 OPS = {
-    "add": lambda x, y: x + y & 15, "sub": lambda x, y: x - y & 15, "mul": lambda x, y: x * y & 15, "and": lambda x, y: x & y,
-    "or": lambda x, y: x | y, "xor": lambda x, y: x ^ y, "shl": lambda x, y: x << (y & 3) & 15, "shr": lambda x, y: x >> (y & 3),
+    "add": lambda x, y: x + y & 7, "sub": lambda x, y: x - y & 7, "mul": lambda x, y: x * y & 7, "and": lambda x, y: x & y,
+    "or": lambda x, y: x | y, "xor": lambda x, y: x ^ y, "shl": lambda x, y: x << (y & 3) & 7, "shr": lambda x, y: x >> (y & 3),
     "lt": lambda x, y: (x < y) * 1, "eq": lambda x, y: (x == y) * 1, "sel": lambda c, x, y: np.where(c != 0, x, y),
 }  # fmt: skip
 ARITY = {op: 3 if op == "sel" else 2 for op in OPS}
-MOST, REGISTERS, LONGEST = 6, 4, 24  # nodes; registers; tokens of the longest tree
+MOST, REGISTERS, LONGEST = 4, 4, 24  # nodes; registers; tokens of the longest tree
 
 
 def tables(program):
@@ -54,7 +54,7 @@ def ordered(nodes, root):
 HABITS = [
     ("sel", ("lt", "?0", "?1"), "?0", "?1"), ("sel", ("lt", "?0", "?1"), "?1", "?0"), ("shr", ("add", "?0", "?1"), "1"),
     ("sel", ("lt", "?0", "?1"), ("sub", "?1", "?0"), ("sub", "?0", "?1")), ("and", ("shr", "?0", "?1"), "1"),
-    ("xor", "?0", ("shr", "?0", "1")), ("add", ("mul", "?0", "3"), "?1"), ("sel", ("eq", "?0", "?1"), "8", "?0"),
+    ("xor", "?0", ("shr", "?0", "1")), ("add", ("mul", "?0", "3"), "?1"), ("sel", ("eq", "?0", "?1"), "4", "?0"),
 ]  # fmt: skip
 
 
@@ -70,7 +70,7 @@ def draw(rng: random.Random, habits: bool):
                 return unused.pop(rng.randrange(len(unused)))
             if nodes and r < 0.7:
                 return rng.randrange(len(nodes))
-            return rng.choice("aabb1238") if r < 0.85 else rng.choice("ab")
+            return rng.choice("aabb1234") if r < 0.85 else rng.choice("ab")
 
         def place(tree, given):
             if isinstance(tree, str):
@@ -218,7 +218,7 @@ def read_near(tokens):
     return _read_fields(tokens, lambda s, at: at - int(s[1:]) if s[0] == "-" else -1)
 
 
-OP_CODES, SOURCE_CODES = list(OPS), ["a", "b", "1", "2", "3", "8", *(f"n{i}" for i in range(MOST - 1))]
+OP_CODES, SOURCE_CODES = list(OPS), ["a", "b", "1", "2", "3", "4", *(f"n{i}" for i in range(MOST - 1))]
 
 
 def bits(program):

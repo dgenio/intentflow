@@ -21,7 +21,7 @@ Compiled in December 2026 from papers, documentation, source code and, where mar
 
 What we did **not** find is one commit gate for an executable general-purpose program in which types, effects, invariants
 and an exploration of lost answers, crashes and races must all hold, with structured edits as the way in. That is a
-combination, not an invention. It is worth something only if it helps, which is what the experiments ask.
+combination, not an invention, and [a review](review/REPORT.md) found cases in which our gate does not yet hold what it promises. It is worth something only if it helps, which is what the experiments ask.
 
 ## What others measured
 

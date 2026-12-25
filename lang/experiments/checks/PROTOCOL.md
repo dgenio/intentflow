@@ -1,5 +1,7 @@
 # Can agents extend the language with checks that work on other programs? Protocol
 
+**State: ready, not run. No agent has written a check yet, so there is no result.**
+
 Written before any run. Results go to `RESULTS.md`, whatever they are.
 
 ## Why
@@ -56,3 +58,18 @@ the easy ones. More than half of the planted mistakes are caught by nothing, bec
 
 We know the hand-written check, and chose this experiment after seeing that it works. The planted mistakes are of kinds that we thought of. Learning checkers from known bugs exists for ordinary code
 ([KNighter](https://arxiv.org/abs/2503.09002)); we ask about passing them on and about notations.
+
+## How to run it
+
+```
+export C_WORK=/somewhere C_RUNS=/somewhere/else      # outside the repository, and apart
+python3 evolve.py sets                               # graphs of all programs, about 15 minutes on three processors
+python3 evolve.py prepare a1-1                       # a workspace; give its START.md to an agent
+python3 evolve.py select a1 a1-1 a1-2                # the library that the first generation leaves
+python3 evolve.py prepare a2-1 a1                    # the next generation inherits it
+python3 evolve.py final a3 alone-1                   # only at the end: the unseen programs
+```
+
+On the training programs our two reference checks do this (`reference/`): *stuck rows* catches 4 of 45 wrong programs, *any call ends differently* catches 5, neither raises a false alarm on the 40 right ones. The
+second was expected to alarm a lot and does not. Neither has been run on the unseen sets. Many planted mistakes need inputs that the graph does not try, such as 0 or an empty text. A check can try
+them with `graph.run`.

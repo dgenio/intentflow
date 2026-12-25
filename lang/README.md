@@ -7,10 +7,10 @@ So far the answer is **no**. Five experiments with coding agents, 272 runs, each
 
 | Question | Answer |
 |---|---|
-| [Do agents change programs more correctly in it?](experiments/maintenance/RESULTS.md) (98 runs) | No. No better than Python with the same rules and explorer; with a smaller model worse |
-| [Can agents leave each other a useful new operation?](experiments/idioms/RESULTS.md) (54 runs) | Yes, also unasked, but in Python too. It makes the language as cheap as Python, not cheaper |
+| [Do agents change programs more correctly in it?](experiments/maintenance/RESULTS.md) (98 runs) | No. No better than Python with the same rules and explorer. With a smaller model fewer changes were right (21 of 28 against 41 of 42), but in the comparison fixed in advance that is 1 pair against 4, too few to call |
+| [Can agents leave each other a useful new operation?](experiments/idioms/RESULTS.md) (54 runs) | Yes, also unasked, but in Python too. The library makes work in the language cheaper than without it, and never cheaper than Python without one |
 | [Can a new agent finish what another began?](experiments/handoff/RESULTS.md) (24 runs) | Always, in both. An open decision was kept by 6 of 6 where the language has a hole, and by 2 of 6 in Python |
-| [Do agents say what a task leaves open?](experiments/unsettled/RESULTS.md) (36 runs) | 21 of 24 times unasked, 24 of 24 if told to in one sentence. A check that points at the choices did no better, and Python needs only a value for "undecided" |
+| [Do agents say what a task leaves open?](experiments/unsettled/RESULTS.md) (36 runs) | 21 of 24 times with only a line in the guide, 24 of 24 if the job says so in one sentence. A check that points at the choices did no better, and Python needs only a value for "undecided" |
 | [Does another notation do better?](experiments/tournament/RESULTS.md) (60 runs) | No. Four of five are level, 10 or 11 correct of 12, Python among them. Writing only goals is worse, 7 of 12 |
 
 What did help is not notation. Three notations shared one mistake because no check looked for it. [The explorer finds it now](experiments/stuck/RESULTS.md): 7 of 21 wrong programs that agents left, in every notation, with no false alarm on 150 right ones. We wrote that check after seeing such failures.
@@ -22,7 +22,9 @@ Below the language, without any language model ([results](machine/RESULTS.md)): 
 - Fewer bytes are not fewer tokens: as assembly text the programs cost a language model 1.9 to 4.9 times the tokens of the source.
 - We repeated the small pilot on binary instructions that led to this work. Its numbers come out exactly. Two of its four conclusions do not survive.
 
-The language runs, but it is a research prototype. Do not build on it.
+The language runs, but it is a research prototype. Do not build on it. An [independent review](docs/review/REPORT.md) found that its commit check accepts some programs that it should refuse. Those defects are open.
+
+**Want to help?** [BACKLOG.md](BACKLOG.md) lists what is open, from an hour's work to a research question.
 
 It is separate from IntentFlow v0 and shares no code with it ([ADR 0003](../docs/adr/0003-ai-native-language-track.md)).
 

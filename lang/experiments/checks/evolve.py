@@ -5,7 +5,7 @@
     python evolve.py select LIBRARY RUN...        build a library from what these agents left (and from what they inherited)
     python evolve.py final LIBRARY...             score libraries on the programs that no agent saw
 
-C_WORK says where workspaces, sets and libraries go; keep it outside the repository.
+C_WORK says where sets and libraries go, C_RUNS where the workspaces go; keep both outside the repository, and apart.
 """
 
 import json
@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 LANG = HERE.parents[1]
 WORK = Path(os.environ.get("C_WORK", HERE / "work"))
+RUNS = Path(os.environ.get("C_RUNS", WORK / "runs"))
 sys.path[:0] = [str(HERE), str(LANG), str(HERE.parent / "maintenance")]
 
 START = """Work in the directory {work}. Read GUIDE.md there first.
@@ -51,9 +52,9 @@ MAIN = ("program.ifl", "app.py", "program.rules", "program.cells", "program.goal
 
 def readable(files: dict[str, str]) -> str:
     if "program.json" in files:
-        from ifl.syntax import print_program
+        from ifl.syntax import KINDS, print_program
 
-        return print_program(json.loads(files["program.json"]))
+        return print_program({**{kind: {} for kind in KINDS}, **json.loads(files["program.json"])})  # older ones lack newer kinds
     return "\n".join(files[name] for name in MAIN if name in files)
 
 
@@ -94,10 +95,10 @@ def sets() -> None:
     }
     for folder, items in chosen.items():
         place = WORK / "sets" / folder
-        shutil.rmtree(place, ignore_errors=True)
-        place.mkdir(parents=True)
+        place.mkdir(parents=True, exist_ok=True)
+        missing = [(i, folder) for i in items if not (place / f"{i['id']}.graph").exists()]
         with ProcessPoolExecutor(3) as pool:
-            for problem in filter(None, pool.map(build, [(i, folder) for i in items])):
+            for problem in filter(None, pool.map(build, missing)):
                 print(folder, problem)
         about = ("wrong", "planted", "language", "domain", "task", "complaint", "line")
         index = {i["id"]: {**{k: i.get(k) for k in about}, "task_text": bench.tasks()[i["task"]].prompt, "source": readable(i["files"])} for i in items if (place / f"{i['id']}.graph").exists()}
@@ -106,7 +107,7 @@ def sets() -> None:
 
 
 def prepare(run: str, library: str | None = None) -> Path:
-    work = WORK / "runs" / run
+    work = RUNS / run
     (work / "tmp").mkdir(parents=True)
     (work / "checks").mkdir()
     for name in ("graph.py", "score.py", "show.py"):
@@ -123,7 +124,8 @@ def prepare(run: str, library: str | None = None) -> Path:
     text = text[: text.index("class _Progress:")] + text[text.index("def _args(") :]
     text = text.replace("settled = _Progress(app, calls, search, bounds.fuel) if progress else None", "settled = None")
     world.write_text(text.replace(" or, with `progress`, leaves a row stuck", ""))
-    (work / "programs").symlink_to(WORK / "sets/training")
+    # A copy, because a link would show where the unseen programs are.
+    shutil.copytree(WORK / "sets/training", work / "programs")
     if library:
         for path in (WORK / "libraries" / library).iterdir():
             shutil.copy(path, work / "checks")
@@ -143,7 +145,7 @@ def select(library: str, runs: list[str]) -> None:
     pool = WORK / "pools" / library
     pool.mkdir(parents=True)
     for run in runs:
-        for path in sorted((WORK / "runs" / run / "checks").glob("*.py")):
+        for path in sorted((RUNS / run / "checks").glob("*.py")):
             shutil.copy(path, pool / f"{path.stem}__{run.replace('-', '_')}.py")
     results = scored(pool, "training")
     left = {n: set(r["caught"]) for n, r in results.items() if not r["false"] and not r["errors"]}

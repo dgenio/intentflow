@@ -36,6 +36,9 @@ def interval(ratios: dict[str, tuple[float, float]], rounds: int = 4000) -> tupl
 def main(prefixes: list[str]) -> None:
     runs = [json.loads(line) for line in DATA.read_text().splitlines()]
     runs = [r for r in runs if not prefixes or r["run"].startswith(tuple(prefixes))]
+    # The pilot on the payments program has names like h1-python-edit-limit, but is not part of the experiment.
+    if set(prefixes) & {"h1-", "h2-"}:
+        runs = [r for r in runs if r["task"] not in ("limit", "retry", "goodwill", "declined")]
     for tier in sorted({r["tier"] for r in runs}, reverse=True):
         mine = [r for r in runs if r["tier"] == tier]
         print(f"\n### {tier.capitalize()} model tier, {len(mine)} runs\n")

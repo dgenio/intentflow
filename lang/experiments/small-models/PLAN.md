@@ -1,5 +1,7 @@
 # Which way of writing programs is easiest to learn? Plan
 
+**State: stopped during calibration. No counted run exists, so there is no result.** See [Calibration so far](#calibration-so-far).
+
 Written before any counted run. Results go to `RESULTS.md`, whatever they are.
 
 ## Question
@@ -10,9 +12,9 @@ tables. Only the way the programs are written differs. Which notation gives the 
 
 ## Set-up
 
-- **World.** Values from 0 to 15, two inputs, eleven total operations (`add sub mul and or xor shl shr lt eq sel`), constants 1, 2, 3 and 8,
-  one to six operations, results may be used twice. A function is its table of 256 results, so "correct" is decided completely.
-- **Task.** The model sees the whole table of a function, all 256 results, and writes a program that computes it. (A first version showed 16 random
+- **World.** Values from 0 to 7, two inputs, eleven total operations (`add sub mul and or xor shl shr lt eq sel`), constants 1, 2, 3 and 4,
+  one to four operations, results may be used twice. A function is its table of 64 results, so "correct" is decided completely.
+- **Task.** The model sees the whole table of a function, all 64 results, and writes a program that computes it. (A first version showed 16 random
   examples. In calibration it solved 4 of 1,000 functions, so it could not have told notations apart.)
 - **Split by meaning.** A tenth of all functions, chosen by a hash of their table, never appears in training in any form. The 1,000 test
   functions come from there, each once.
@@ -30,7 +32,7 @@ Five seeds for each of the eleven conditions, 55 runs. Seeds 1 to 5. Seed 900 wa
 
 ## Measures
 
-**Primary:** share of the 1,000 test functions for which the likeliest program is right on all 256 inputs.
+**Primary:** share of the 1,000 test functions for which the likeliest program is right on all 64 inputs.
 
 Secondary: *searched*, whether one of 16 draws is right (the table is known, so a wrong draw can always be recognised); share that is a program at all; all of it by the size of the hidden program; tokens for each program; seconds.
 
@@ -48,3 +50,16 @@ habits, and random ones help less. If found compounds do not help even here, the
 
 A tiny model, a tiny world, programs without loops, memory or effects. Large models tokenise text and know other languages. A result here is a
 reason to test something with them, not an answer about them. Equal steps are not equal cost: `bits` is four times as long, and we report the seconds.
+
+## Calibration so far
+
+All with seed 900 and 4,000 steps, for `tree` and `flow`. The aim is a set-up in which 20 to 70% of the test functions are solved, because then notations can differ.
+
+| Set-up | `tree`, right of 1,000 | `flow`, right of 1,000 |
+|---|---|---|
+| 4-bit values, up to 6 operations, 16 examples shown | stopped at 3,000 steps | 4 |
+| 4-bit values, up to 6 operations, whole table shown | 37 | 19 |
+| 3-bit values, up to 4 operations, whole table shown (what the code does now) | stopped early, loss 1.35 after 1,000 steps | stopped early, loss 1.12 after 2,000 steps |
+
+One seed says nothing about which notation is better. Next: finish the third row (about ten minutes on two processors), and if it is still under 20%, train longer or raise the width before
+starting `run_all.py`.

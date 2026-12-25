@@ -13,6 +13,7 @@ larger model, on two tasks.
 ## Tables
 
 `python3 analyse.py h1- h2- L1-` prints them from the raw data.
+(It used to include the 20 runs of the pilot, whose names also begin with `h1-`. The tables here never did.)
 
 ### Smaller model tier, 70 runs
 
@@ -121,3 +122,10 @@ that this commit's compiler drops; without `IFL_LANG`, so with the present versi
 
 Seven of the eight Python programs for `tickets` declared `FLOWS` in a wrong shape. Our library skipped it without a word, so their agents believed in a protection
 that did not exist. The verdicts do not change, because the hidden judge does not rely on it. See [the scan for stuck rows](../stuck/RESULTS.md).
+
+## Added later: what an independent review found
+
+See [the review](../../docs/review/REPORT.md), part 2. It recomputed the tables and tried 17 stricter scenarios on all 98 programs, and no verdict changed. But:
+
+- **The hidden judge accepts some wrong programs** on `tickets`, `overbook` and `prices`. None was found among the published ones.
+- **`h2-ifl-edit-again` was right, though it counts as a failure.** The agent left its work as a draft, because an old test contradicted the task and the tool cannot edit tests. The judge accepts that draft.

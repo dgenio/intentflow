@@ -21,7 +21,7 @@ import numpy as np  # noqa: E402
 
 import programs as p  # noqa: E402
 
-WIDTH, LAYERS, HEADS, BATCH, SHOWN = 64, 3, 4, 64, 16
+WIDTH, LAYERS, HEADS, BATCH, SIZE = 64, 3, 4, 64, 8
 TRAIN, TEST = 60_000, 1_000
 CACHE = Path(os.environ.get("LEARN_CACHE", "/tmp/small-models"))
 
@@ -64,7 +64,7 @@ def start(key, words: int, longest: int):
     keys = iter(jax.random.split(key, 100))
     normal = lambda *shape, scale=0.02: scale * jax.random.normal(next(keys), shape)  # noqa: E731
     return {
-        "result": normal(SHOWN, 16, WIDTH), "row": normal(SHOWN, WIDTH), "word": normal(words, WIDTH), "place": normal(longest, WIDTH),
+        "result": normal(SIZE, SIZE, WIDTH), "row": normal(SIZE, WIDTH), "word": normal(words, WIDTH), "place": normal(longest, WIDTH),
         "out": normal(WIDTH, words), "last": jnp.ones(WIDTH),
         "layers": [{"qkv": normal(WIDTH, 3 * WIDTH), "join": normal(WIDTH, WIDTH, scale=0.02 / (2 * LAYERS) ** 0.5),
                     "up": normal(WIDTH, 4 * WIDTH), "down": normal(4 * WIDTH, WIDTH, scale=0.02 / (2 * LAYERS) ** 0.5),
@@ -82,7 +82,7 @@ def layer(q, x, past=None, at=None):
     cut = lambda t: t.reshape(b, n, HEADS, -1)  # noqa: E731
     query, key, value = map(cut, jnp.split(norm(x, q["n1"]) @ q["qkv"], 3, -1))
     if past is None:
-        mask = jnp.tril(jnp.ones((n, n), bool)).at[:SHOWN, :SHOWN].set(True)  # the table is seen whole
+        mask = jnp.tril(jnp.ones((n, n), bool)).at[:SIZE, :SIZE].set(True)  # the table is seen whole
     else:
         key = jax.lax.dynamic_update_slice_in_dim(past[0], key, at, 1)
         value = jax.lax.dynamic_update_slice_in_dim(past[1], value, at, 1)
@@ -94,8 +94,8 @@ def layer(q, x, past=None, at=None):
 
 
 def see(q, table):
-    """The table as 16 vectors, one for each first input: the sum of a vector for each second input and its result."""
-    return q["row"] + q["result"][jnp.arange(SHOWN), table].sum(-2)
+    """The table as 8 vectors, one for each first input: the sum of a vector for each second input and its result."""
+    return q["row"] + q["result"][jnp.arange(SIZE), table].sum(-2)
 
 
 def scores(q, table, words):
@@ -103,7 +103,7 @@ def scores(q, table, words):
     x = jnp.concatenate([shown, q["word"][words] + q["place"][: words.shape[1]]], 1)
     for one in q["layers"]:
         x, _ = layer(one, x)
-    return norm(x[:, SHOWN:], q["last"]) @ q["out"]
+    return norm(x[:, SIZE:], q["last"]) @ q["out"]
 
 
 def loss(q, table, words):
@@ -139,17 +139,17 @@ def decode(q, table, longest, key, heat):
     """The likeliest word at each place if `heat` is 0, else a draw."""
     b = table.shape[0]
     x = see(q, table)
-    empty = jnp.zeros((b, SHOWN + longest, HEADS, WIDTH // HEADS))
+    empty = jnp.zeros((b, SIZE + longest, HEADS, WIDTH // HEADS))
     past = []
     for one in q["layers"]:
         x, (k, v) = layer(one, x)
-        past.append((empty.at[:, :SHOWN].set(k), empty.at[:, :SHOWN].set(v)))
+        past.append((empty.at[:, :SIZE].set(k), empty.at[:, :SIZE].set(v)))
 
     def step(state, t):
         past, word, key = state
         x, now = (q["word"][word] + q["place"][t])[:, None], []
         for one, old in zip(q["layers"], past):
-            x, new = layer(one, x, old, SHOWN + t)
+            x, new = layer(one, x, old, SIZE + t)
             now.append(new)
         s = (norm(x, q["last"]) @ q["out"])[:, 0]
         key, now_key = jax.random.split(key)
@@ -182,7 +182,7 @@ def run(condition: str, seed: int, steps: int) -> dict:
     prepared = time.time()
     for first in range(0, steps, 100):
         pick = order.integers(0, len(text), (100, BATCH))
-        tables = results[pick].reshape(100, BATCH, SHOWN, SHOWN)
+        tables = results[pick].reshape(100, BATCH, SIZE, SIZE)
         (q, moments), values = train(q, moments, (jnp.arange(first, first + 100), jnp.asarray(tables), jnp.asarray(codes[pick])), steps)
         curve.append(round(float(values.mean()), 4))
         if first % 1000 == 900:
@@ -190,7 +190,7 @@ def run(condition: str, seed: int, steps: int) -> dict:
     trained = time.time()
 
     def answers(heat, key):
-        out = np.asarray(decode(q, jnp.asarray(goals.reshape(-1, SHOWN, SHOWN)), longest, jax.random.key(key), heat))
+        out = np.asarray(decode(q, jnp.asarray(goals.reshape(-1, SIZE, SIZE)), longest, jax.random.key(key), heat))
         return [p.understood(read, [words[c] for c in row[: list(row).index(0)]]) if 0 in row else None for row in out]
 
     greedy = answers(0.0, 0)
