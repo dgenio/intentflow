@@ -41,6 +41,24 @@
             "failed"
           ]
         },
+        "complete": {
+          "type": "boolean",
+          "description": "Present and false when status is 'failed': the run stopped on an unexpected error and the result is partial."
+        },
+        "failure": {
+          "type": "object",
+          "required": ["type", "message", "phase"],
+          "description": "Present only when status is 'failed'. type, message, and phase repeat what the run_failed event records.",
+          "properties": {
+            "type": { "type": "string" },
+            "message": { "type": "string" },
+            "phase": { "type": "string" }
+          }
+        },
+        "failure_receipt": {
+          "type": "object",
+          "description": "Present only when status is 'failed': what was captured and which checks did not run. Informative; no digest covers it."
+        },
         "phases": { "type": "array" },
         "diagnostics": { "type": "array" },
         "messages": { "type": "object" },
@@ -109,6 +127,10 @@
       "required": ["passed", "checks", "tiers"],
       "properties": {
         "passed": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["passed", "failed", "incomplete", "not_run", "not_completed"]
+        },
         "checks": { "type": "array" },
         "tiers": { "type": "object" }
       }
@@ -123,8 +145,35 @@
         "detail": { "type": "object" },
         "prev_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "event": { "const": "run_started" } } },
+          "then": {
+            "properties": {
+              "detail": {
+                "required": ["plan_digest"],
+                "properties": { "plan_digest": { "$ref": "#/$defs/sha256" } }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "event": { "enum": ["run_completed", "run_failed"] } }
+          },
+          "then": {
+            "properties": {
+              "detail": {
+                "required": ["result_digest"],
+                "properties": { "result_digest": { "$ref": "#/$defs/sha256" } }
+              }
+            }
+          }
+        }
+      ]
     },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "traceChain": {
       "type": "object",
       "required": ["algo", "length", "root", "signatures"],

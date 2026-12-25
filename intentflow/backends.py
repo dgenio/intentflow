@@ -488,7 +488,7 @@ class AnthropicCognition(_ChatBackend):
             except ImportError as exc:  # pragma: no cover - optional dependency
                 raise RuntimeError(
                     "the 'anthropic' backend requires the optional dependency: "
-                    "pip install 'intentflow[llm]'"
+                    "pip install 'anthropic>=0.40'"
                 ) from exc
             if not os.environ.get("ANTHROPIC_API_KEY"):
                 raise RuntimeError(
@@ -553,7 +553,7 @@ class OpenAICompatibleCognition(_ChatBackend):
             except ImportError as exc:  # pragma: no cover - optional dependency
                 raise RuntimeError(
                     "the 'openai' backend requires the optional dependency: "
-                    "pip install 'intentflow[openai]' (or: pip install openai)"
+                    "pip install 'openai>=1.40'"
                 ) from exc
             api_key = os.environ.get("OPENAI_API_KEY")
             if not api_key:

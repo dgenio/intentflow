@@ -7,10 +7,10 @@ private key, and any third party can verify the witness with only the **public**
 key, holding no secret and unable to forge. That is the strongest form of the
 proof-carrying-witness claim.
 
-This module needs the ``sign`` extra (``pip install "intentflow[sign]"``), which
-pulls in ``cryptography``. It is imported lazily so the core package stays
-dependency-free: ``import intentflow`` works without the extra, and signing
-without it raises an actionable error rather than an ImportError at import time.
+This module needs the ``sign`` extra, which is ``cryptography``. It is imported
+lazily so the core package stays dependency-free: ``import intentflow`` works
+without the extra, and signing without it raises an actionable error rather than
+an ImportError at import time.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from __future__ import annotations
 from typing import Any
 
 _EXTRA_HINT = (
-    "Ed25519 trace signing needs the optional 'sign' extra; install it with "
-    "`pip install \"intentflow[sign]\"`."
+    "Ed25519 trace signing needs the optional 'cryptography' package; install it "
+    "with `pip install 'cryptography>=42'`."
 )
 
 

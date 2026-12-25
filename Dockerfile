@@ -1,7 +1,7 @@
 # A small, reproducible image for running IntentFlow in CI or trying it out.
 # The runtime core is dependency-free and the simulate backend needs no keys, so
 # the demo path works with no network. Add extras at run time if you need real
-# backends: `pip install 'intentflow[llm]'`.
+# backends: `pip install 'anthropic>=0.40'` or `pip install 'openai>=1.40'`.
 FROM python:3.12-slim
 
 LABEL org.opencontainers.image.title="IntentFlow" \
