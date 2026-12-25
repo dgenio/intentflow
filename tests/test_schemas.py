@@ -18,7 +18,7 @@ jsonschema = pytest.importorskip("jsonschema")
 
 from intentflow.compiler import compile_program
 from intentflow.parser import parse_file
-from intentflow.runtime import GoalRuntime, run_pipeline
+from intentflow.runtime import GoalRuntime, RunFailed, run_pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = sorted(glob.glob(str(ROOT / "examples" / "*.iflow")))
@@ -73,3 +73,28 @@ def test_plan_schema_rejects_unknown_top_level_key() -> None:
     document["surprise"] = True
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(document, PLAN_SCHEMA)
+
+
+def test_a_failed_result_validates() -> None:
+    document = compile_program(parse_file(EXAMPLES[0]))
+
+    class Exploding(GoalRuntime):
+        def _collect_evidence(self) -> None:
+            self._phase("collect_evidence", "synthetic failure")
+            raise RuntimeError("boom")
+
+    with pytest.raises(RunFailed) as caught:
+        Exploding(document["goals"][0], printer=None).run()
+    jsonschema.validate(caught.value.result, RESULT_SCHEMA)
+
+
+@pytest.mark.parametrize(
+    ("event", "key"), [("run_started", "plan_digest"), ("run_completed", "result_digest")]
+)
+def test_result_schema_requires_the_binding_digests(event: str, key: str) -> None:
+    document = compile_program(parse_file(EXAMPLES[0]))
+    result = GoalRuntime(document["goals"][0], printer=None, workspace=WORKSPACE).run()
+    [recorded] = [e for e in result["trace"] if e["event"] == event]
+    del recorded["detail"][key]
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(result, RESULT_SCHEMA)
