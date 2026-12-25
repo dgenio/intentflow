@@ -7,6 +7,7 @@ the rule guarding it had silently done nothing.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ import intentflow
 from intentflow.analyzer import analyze_program
 from intentflow.auditor import audit_document, verify_trace_stream
 from intentflow.backends import (
+    BackendResponse,
     MockBackend,
     SimulatedCognition,
     assemble_messages,
@@ -189,6 +191,30 @@ def test_a_malformed_reply_ends_in_a_status_not_a_crash() -> None:
     assert result["outputs"] == {"answer": "a", "confidence": 0.82}
     [dropped] = [e for e in result["trace"] if e["event"] == "citations_dropped"]
     assert dropped["detail"] == {"citations": ["5"]}
+
+
+@pytest.mark.parametrize(
+    "answer, kept",
+    [
+        ({2: "b", 10: "a"}, {"2": "b", "10": "a"}),  # saved as text keys
+        ((1, 2), [1, 2]),
+        ({"a set"}, None),  # no JSON form: not a usable reply
+    ],
+)
+def test_a_backend_that_returns_python_values_still_leaves_an_auditable_witness(
+    answer: Any, kept: Any
+) -> None:
+    class PythonValues(MockBackend):
+        def respond(self, *args: Any) -> BackendResponse:
+            return replace(super().respond(*args), parsed=reply)
+
+    reply = {"output": {"answer": answer}, "confidence": 0.9, "citations": ["E1"]}
+    program = intentflow.load_source(_source())
+    result = program.run(backend=PythonValues("{}"))
+    assert result["status"] != "completed"  # none of them is the declared string
+    assert result["outputs"].get("answer") == kept
+    saved = json.loads(json.dumps(result))
+    assert audit_document(program.compile(), saved)["violations"] == []
 
 
 # -- evidence -----------------------------------------------------------------

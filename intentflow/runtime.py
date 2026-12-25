@@ -42,8 +42,10 @@ that every process/host/storage failure can always leave a durable witness.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import operator
+from dataclasses import replace
 from typing import Any, Callable
 
 from intentflow.backends import (
@@ -141,6 +143,16 @@ def _is_number(value: Any) -> bool:
         return math.isfinite(value)
     except OverflowError:  # an int too large to compare as a float
         return False
+
+
+def _as_json(parsed: Any) -> dict[str, Any] | None:
+    """The reply as a saved witness would give it back. A custom backend may hand
+    over Python values; hashing those would not match the record once reloaded."""
+    try:
+        parsed = json.loads(json.dumps(parsed))
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def _type_conforms(value: Any, field: dict[str, Any]) -> bool:
@@ -556,6 +568,7 @@ class GoalRuntime:
             self.trace.record("call_backend", Event.BACKEND_FAILED, {"error": str(exc)})
             self._phase_done("call_backend", "failed", str(exc))
             return False
+        self.response = replace(self.response, parsed=_as_json(self.response.parsed))
         self.trace.record(
             "call_backend",
             Event.BACKEND_RESPONDED,

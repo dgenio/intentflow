@@ -71,6 +71,8 @@ witness or a bug report could not say which code produced it.
 - A reply with unusable `citations`, or a number too large for a float, ends in a
   normal status. It crashed the run, and the partial result could audit as
   nonconformant.
+- A backend object that returns Python values which JSON changes or cannot hold
+  (integer keys, tuples, sets) still leaves a witness that audits.
 - Rules can test numeric output fields with digits or capitals in their names,
   such as `score2` or `riskScore`.
 - A later pipeline stage receives the outputs it asks for with `optional
