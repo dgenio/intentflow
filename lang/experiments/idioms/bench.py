@@ -99,7 +99,7 @@ def judge(work: Path) -> list[dict]:
 
 def runtime() -> None:
     shutil.rmtree(RT, ignore_errors=True)
-    source = Path(os.environ.get("IFL_SOURCE", "/home/user/intentflow-lang/lang"))
+    source = Path(os.environ.get("IFL_SOURCE", Path(__file__).resolve().parents[2]))
     skip = shutil.ignore_patterns("__pycache__", "payments", "inventory", "tests", "test_*", "NOTES.md", "BRIEF.md", "rivals", ".cache")
     shutil.copytree(source / "ifl", RT / "ifl", ignore=skip)
     shutil.copytree(source / "arena", RT / "arena", ignore=skip)
