@@ -22,6 +22,7 @@ from intentflow.cli import main
 from intentflow.compiler import compile_program
 from intentflow.parser import parse_file, parse_source
 from intentflow.runtime import GoalRuntime, RunFailed, run_pipeline
+from intentflow.trace import Trace, derive_trace_id, result_digest
 
 KEY = b"test-key"
 
@@ -174,6 +175,37 @@ def test_edit_beside_an_intact_signature_is_detected(
     forged = copy.deepcopy(result)
     forge(forged)
     assert code in _codes(document, forged)
+
+
+def test_the_result_digest_covers_every_other_field() -> None:
+    _, result = _run(0.95)
+    digest = result_digest(result)
+    bound = set(result) - {"trace", "trace_chain", "trace_id"}
+    assert {"messages", "phases", "uncertainty", "backend_response"} <= bound
+    for key in bound:
+        assert result_digest({**result, key: "edited"}) != digest, key
+        assert result_digest({k: v for k, v in result.items() if k != key}) != digest, key
+
+
+def test_a_record_without_a_seal_is_rejected_even_if_no_signature_is_required() -> None:
+    document, result = _run(0.95)
+    del result["trace_chain"]
+    assert {v["code"] for v in audit_document(document, result)["violations"]} == {"T3"}
+
+
+def test_a_record_that_names_two_plans_is_rejected() -> None:
+    document, result = _run(0.95)
+    [started] = [e for e in result["trace"] if e["event"] == "run_started"]
+    trace = Trace()
+    for event in result["trace"]:
+        trace.record(event["phase"], event["event"], event["detail"])
+        if event is started:
+            other = {**event["detail"], "plan_digest": "0" * 64}
+            trace.record(event["phase"], event["event"], other)
+    result["trace"], result["trace_chain"] = trace.to_list(), trace.seal()
+    trace_id = derive_trace_id(document["goals"][0], result["trace_chain"]["root"])
+    result["trace_id"] = result["summary"]["trace_id"] = trace_id
+    assert {v["code"] for v in audit_document(document, result)["violations"]} == {"P3"}
 
 
 def test_a_failure_may_not_gain_a_field() -> None:
