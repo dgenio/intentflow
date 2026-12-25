@@ -18,4 +18,4 @@ def ship(db, order: "ref Order"):
 
 Invariants are named functions of `db` that must be true.
 
-**Not decided yet:** write `undecided("too many")` where a value is missing (`from host import Fail, undecided`). The program still runs; a call that needs the value stops there, and tests and exploration report it as undecided, not as a failure. If the requirements do not settle a question, leave it open and say so instead of guessing.
+**Not decided yet:** write `undecided("too many")` where a value is missing. It needs no import. The program still runs; a call that needs the value stops there, and tests and exploration report it as undecided, not as a failure. If the requirements do not settle a question, leave it open and say so instead of guessing.

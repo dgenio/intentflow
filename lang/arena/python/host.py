@@ -161,6 +161,7 @@ def load(root: str | Path, instead: str | None = None) -> App:
             path, module = Path(root) / name, types.ModuleType(name[:-3])
             if path.exists():
                 sys.modules[module.__name__] = module
+                module.__dict__["undecided"] = undecided  # needs no import
                 source = instead if instead is not None and name == "app.py" else path.read_text()
                 exec(compile(source, str(path), "exec", dont_inherit=True), module.__dict__)  # noqa: S102
             spaces.append(module.__dict__)

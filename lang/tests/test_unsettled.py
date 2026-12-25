@@ -19,7 +19,7 @@ operation take(shelf: ref Shelf) -> ref Slot {
 }
 """
 APP = '''
-from host import Fail, undecided
+from host import Fail
 
 TABLES = {"Shelf": {"code": "text", "load": ("int", 0)}, "Slot": {"shelf": "ref Shelf"}}
 EFFECTS = {}
