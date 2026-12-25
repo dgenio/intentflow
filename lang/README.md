@@ -3,7 +3,7 @@
 This directory asks one question: **do coding agents change programs more correctly, or more cheaply, in a language made
 for them than in Python with equal tools and checks?**
 
-So far the answer is **no**. Four experiments with coding agents, 212 runs, each laid down before it was run:
+So far the answer is **no**. Five experiments with coding agents, 272 runs, each laid down before it was run:
 
 | Question | Answer |
 |---|---|
@@ -11,6 +11,9 @@ So far the answer is **no**. Four experiments with coding agents, 212 runs, each
 | [Can agents leave each other a useful new operation?](experiments/idioms/RESULTS.md) (54 runs) | Yes, also unasked, but in Python too. It makes the language as cheap as Python, not cheaper |
 | [Can a new agent finish what another began?](experiments/handoff/RESULTS.md) (24 runs) | Always, in both. An open decision was kept by 6 of 6 where the language has a hole, and by 2 of 6 in Python |
 | [Do agents say what a task leaves open?](experiments/unsettled/RESULTS.md) (36 runs) | 21 of 24 times unasked, 24 of 24 if told to in one sentence. A check that points at the choices did no better, and Python needs only a value for "undecided" |
+| [Does another notation do better?](experiments/tournament/RESULTS.md) (60 runs) | No. Four of five are level, 10 or 11 correct of 12, Python among them. Writing only goals is worse, 7 of 12 |
+
+What did help is not notation. Three notations shared one mistake because no check looked for it. [The explorer finds it now](experiments/stuck/RESULTS.md), in all of them.
 
 The language runs, but it is a research prototype. Do not build on it.
 
@@ -54,7 +57,8 @@ python3 examples/allocation/make.py      # an unfinished program, a refused chan
 | `arena/` | the same programs in Python with the same explorer, and competing language designs |
 | `machine/` | experiments below the language: virtual machines, encodings, instructions found automatically |
 | `experiments/` | protocols, tasks, judges, raw results |
-| `docs/` | prior work, and what it says against this project |
+| `docs/` | prior work, and what it says against this project; [what can vary in a language for agents](docs/DESIGN-SPACE.md) |
+| `CHECKPOINT.md` | what is unfinished, and the next command for each part |
 
 ```
 python3 -m ifl -C examples/payments check
