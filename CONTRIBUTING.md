@@ -86,6 +86,24 @@ One line per module (see [`README.md`](README.md) "Project layout" for more):
 | `auditor.py` | independent conformance verification |
 | `cli.py`, `api.py`, `explain.py`, `formatter.py` | interfaces |
 
+## The language track
+
+`lang/` is a separate project: an experimental language for AI agents, its opponents in Python, and the experiments that compare them. It shares no code with
+`intentflow/`, and the invariants above do not apply to it. [`lang/BACKLOG.md`](lang/BACKLOG.md) says what is open.
+
+```bash
+cd lang
+python3 demo.py                              # nothing to install
+python3 -m pip install pytest
+python3 -m pytest -q tests arena machine     # a few minutes
+```
+
+- A defect needs a test that fails without the fix. Both engines and the printer have to agree, and there are randomised tests for that.
+- If you change the checker or the explorer, run `arena/rivals` too, and `python3 experiments/runs.py rejudge tournament`: published verdicts must not change by accident.
+- An experiment needs a protocol that is committed before its first run. Publish every run, also failed ones, and say what you expected.
+- Give the Python arm the same tools and the same care. A gain over a weak opponent is worth nothing.
+- Results that speak against the language are as welcome as results for it.
+
 ## Pull requests
 
 - Keep PRs focused; reference the issue they address.

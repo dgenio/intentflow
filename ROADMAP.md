@@ -269,4 +269,6 @@ What comes next follows from the results and not from a list of features:
 3. ask people outside the project to attack the results ([`lang/EVALUATE.md`](lang/EVALUATE.md));
 4. archive the notation if it gains nothing, and keep what works as a library.
 
+The open work is in [`lang/BACKLOG.md`](lang/BACKLOG.md), as issues with a place to start.
+
 Results in one track are not evidence for the other.
