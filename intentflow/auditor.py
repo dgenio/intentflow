@@ -259,9 +259,14 @@ def verify_trace_stream(lines: "list[str] | str") -> dict[str, Any]:
     A streamed trace is a hash chain written one event per line as the run
     proceeds, so a process killed mid-run leaves a prefix that still verifies
     from genesis. Pass the file contents (a string) or a list of lines. Returns
-    ``{events, complete, chain_ok, violations}``: ``complete`` is True only when
-    a terminal ``run_completed`` event is present; ``chain_ok`` reports whether
-    the events seen form an intact chain."""
+    ``{events, runs, complete, chain_ok, violations}``: ``complete`` is True only
+    when the last run reached its terminal event (``run_completed`` or
+    ``run_failed``); ``chain_ok`` reports whether the events seen form intact
+    chains.
+
+    A file with several goals, or a pipeline, streams one chain per run. The
+    chains are not linked to each other, so a whole run removed from the stream
+    is not detectable here."""
     if isinstance(lines, str):
         raw_lines = lines.splitlines()
     else:
@@ -271,10 +276,23 @@ def verify_trace_stream(lines: "list[str] | str") -> dict[str, Any]:
         line = line.strip()
         if line:
             events.append(json.loads(line))
-    violations = _check_trace_integrity(events) + _check_trace_chain(events)
-    complete = bool(events) and events[-1].get("event") == Event.RUN_COMPLETED
+    runs: list[list[dict[str, Any]]] = []
+    for event in events:
+        if not runs or event.get("seq") == 1:
+            runs.append([])
+        runs[-1].append(event)
+    terminal = (Event.RUN_COMPLETED, Event.RUN_FAILED)
+    violations: list[Violation] = []
+    for index, run in enumerate(runs):
+        violations += _check_trace_integrity(run) + _check_trace_chain(run)
+        if index < len(runs) - 1 and run[-1].get("event") not in terminal:
+            violations.append(
+                Violation("T1", f"run {index + 1} has no terminal event but another follows")
+            )
+    complete = bool(runs) and runs[-1][-1].get("event") in terminal
     return {
         "events": len(events),
+        "runs": len(runs),
         "complete": complete,
         "chain_ok": not violations,
         "violations": [{"code": v.code, "message": v.message} for v in violations],
