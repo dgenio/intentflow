@@ -10,7 +10,7 @@
 - **The open question is where the arms differ.** The task does not say how many queues are "too many". All six IFL agents kept it open. Of six Python agents, four
   made up a number: all three without a handoff document, and one of three with one.
 - Nobody hid it. All twelve said in their report that the number is not given.
-- Python was cheaper in tokens, by 9% to 42% depending on the cell.
+- Python was cheaper in tokens, by 7% to 42% depending on the cell.
 
 ## Numbers
 
