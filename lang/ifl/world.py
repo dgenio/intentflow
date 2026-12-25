@@ -379,16 +379,23 @@ class _Search:
                 op, call_args = calls[choice - 1]
                 self.races -= 1
                 self.nested = True
-                self.log.append(f"meanwhile {op}({_args(call_args)}) [")
-                try:
-                    run_call(self.app, world.state, op, call_args, self, world.fuel)
-                except Fail as exc:
-                    self.log.append(f"fails {exc.code}")
-                self.log.append("]")
+                self.meanwhile(world, op, call_args)
                 self.nested = False
         if crash:
             raise Crash
         return said
+
+    def meanwhile(self, world: World, op: str, args: dict[str, Any]) -> str:
+        """Another operation runs while an effect is under way."""
+        code = ""
+        self.log.append(f"meanwhile {op}({_args(args)}) [")
+        try:
+            run_call(self.app, world.state, op, args, self, world.fuel)
+        except Fail as exc:
+            self.log.append(f"fails {exc.code}")
+            code = exc.code
+        self.log.append("]")
+        return code
 
 
 class _Progress:
