@@ -262,6 +262,21 @@ def test_an_invalid_program_does_not_load(p):
 # -- the search
 
 
+def test_a_test_outside_the_samples_can_conflict_with_an_invariant(tmp_path: Path) -> None:
+    text = """table Product { stock: int }
+operation add(stock: int) -> ref Product {
+  after: result.stock == stock
+}
+"""
+    (tmp_path / "program.goals").write_text(text)
+    (tmp_path / "explore.json").write_text('{"samples": {"add.stock": [1]}}')
+    steps = [{"call": "add", "args": {"stock": -1}, "returns": "Product-1"}]
+    (tmp_path / "tests.json").write_text(json.dumps([{"name": "negative stock", "steps": steps}]))
+    ok, report = tool(tmp_path, "put", stdin="invariant nonnegative: all p in Product: p.stock >= 0")
+    assert not ok and report.startswith("NOT IMPLEMENTED"), report
+    assert "test 'negative stock'" in report and "violated nonnegative" in report
+
+
 def test_the_result_does_not_depend_on_how_it_was_found(p):
     known = implement(p).bodies()
     for text in (operation("cancel", change={"payment.status != created": "false"}), "operation x() {\n  after: false\n}"):

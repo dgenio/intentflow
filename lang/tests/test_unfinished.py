@@ -86,6 +86,33 @@ def test_a_hole_stops_an_operation_before_it_changes_anything(tmp_path):
     assert "exploration: no violation in 1 states" in text
 
 
+def test_an_open_invariant_does_not_hide_a_wrong_expectation(tmp_path):
+    source = """
+table T { n: int }
+operation make() { insert T { n: 1 } }
+fn limited(n: int) -> bool { return n < ?bound }
+invariant limit: all t in T: limited(t.n)
+"""
+    steps = [{"call": "make", "args": {}, "expect": {"T-1.n": 2}}]
+    project = start(tmp_path, source, tests=json.dumps([{"name": "wrong", "steps": steps}]))
+    ok, text = project.check()
+    assert not ok
+    assert "FAILED test 'wrong': step 1 make(): T-1.n is 1, expected 2" in text
+
+
+def test_scripted_invariants_do_not_spend_the_operations_fuel():
+    source = """
+effect Pay(n: int) -> ok
+operation pay() can Pay { perform Pay(n: 1) { ok { } unknown { } } }
+fn fine() -> bool { return true }
+invariant valid: fine()
+"""
+    for app in both(source):
+        state = app.empty_state()
+        run_call(app, state, "pay", {}, Script(["ok"], app.invariants), fuel=1)
+        assert state["l"]["Pay"] == [{"n": 1}]
+
+
 def test_only_a_finished_program_is_released(tmp_path):
     start(tmp_path, "fn half(n: int) -> int { return n / 2 }\nfn other(n: int) -> int { return ?later }\n")
     ok, text = ifl(tmp_path, "release")

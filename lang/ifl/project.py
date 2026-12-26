@@ -72,7 +72,7 @@ def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[s
     config = load_json(root / "explore.json", {})
     tests, lines, failed, open_ = load_json(root / "tests.json", []), [], 0, 0
     for test in tests:
-        problem = run_scenario(app, test)
+        problem = run_scenario(app, test, check=True)
         if isinstance(problem, Open):
             open_ += 1
             lines.append(f"undecided test {test['name']!r}: {problem}")

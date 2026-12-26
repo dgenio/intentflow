@@ -70,6 +70,10 @@ fn top(source: text, n: int) -> [text] {
 
 `./ifl overview` lists all declarations. `./ifl show NAME...` prints them with statement ids. `./ifl deps NAME` (also `Table.field`, or an effect) says what reads, writes, calls or constrains it. `./ifl check` type-checks, runs `tests.json` and explores. `./ifl run 'JSON steps'` runs a scenario and prints the final state. `./ifl call NAME 'JSON arguments'` calls one routine. `tests.json` (scenarios) and `explore.json` (sample values) are plain files: edit them directly, also when a task makes an old test wrong.
 
+A test must respect the invariants at every step, even if its expected values match. The first violation names the test, step and invariant. An open decision in an invariant leaves the other invariants and the test's expectations in force.
+
+The explorer tries `1` and `2` for integer arguments and `"a"` for text by default. To try other values for one parameter, put `{"samples": {"bump.amount": [-1, 0, 1, 2]}}` in `explore.json`. A type-wide key such as `int` also replaces the wider default samples used for laws and `ensures`.
+
 `./ifl edit` reads edits from stdin and applies them all or nothing. Statements are addressed as `operation/s3`:
 
 ```

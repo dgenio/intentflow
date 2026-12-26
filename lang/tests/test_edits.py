@@ -264,3 +264,45 @@ def test_a_seed_that_no_longer_fits_is_reported_and_not_a_traceback(tmp_path):
     ok, text = Project(tmp_path).edit("replace store\n  operation store(request: text, n: int) -> ref T { return insert T { n: n } }\n")
     assert not ok
     assert "FAILED seed of explore.json: step 1 store(n=1): there is no store(n)" in text
+
+
+def test_a_scenario_cannot_break_an_invariant_and_repair_it_later(tmp_path):
+    source = """
+table T { n: int = 0 }
+operation make() { insert T {} }
+operation bump(t: ref T, amount: int) { t.n += amount }
+invariant never_negative: all t in T: t.n >= 0
+"""
+    steps = [
+        {"call": "make", "args": {}},
+        {"call": "bump", "args": {"t": "T-1", "amount": -5}, "expect": {"T-1.n": -5}},
+        {"call": "bump", "args": {"t": "T-1", "amount": 5}},
+    ]
+    (tmp_path / "program.json").write_text(json.dumps(parse_program(source)))
+    (tmp_path / "tests.json").write_text(json.dumps([{"name": "minus", "steps": steps}]))
+    project = Project(tmp_path)
+    ok, text = project.check()
+    assert not ok
+    assert "FAILED test 'minus': step 2 bump(t=T-1, amount=-5): violated never_negative" in text
+    assert not project.release()[0]
+
+
+def test_a_failure_in_an_invariant_is_not_the_expected_refusal(tmp_path):
+    source = """
+table T { n: int }
+operation store(n: int) { insert T { n: n } }
+fn fine(n: int) -> bool {
+  require n >= 0 else negative
+  return true
+}
+invariant nonnegative: all t in T: fine(t.n)
+"""
+    steps = [{"call": "store", "args": {"n": -5}, "fails": "negative"}]
+    (tmp_path / "program.json").write_text(json.dumps(parse_program(source)))
+    (tmp_path / "tests.json").write_text(json.dumps([{"name": "refusal", "steps": steps}]))
+    project = Project(tmp_path)
+    ok, text = project.check()
+    assert not ok
+    assert "FAILED test 'refusal': step 1 store(n=-5): violated nonnegative" in text
+    assert "could not be evaluated: Fail: negative" in text
+    assert not project.release()[0]

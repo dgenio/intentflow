@@ -227,7 +227,16 @@ class Script:
 
     def observe(self, world: World) -> None:
         for name, holds in self.check.items():
-            if not holds(world):
+            fuel = world.fuel
+            try:
+                ok = holds(world)
+            except Undecided:
+                continue  # Still check the other invariants and the test's expectations.
+            except Exception as exc:  # noqa: BLE001 - a failing check is not an operation refusal
+                raise Violation(name, f"could not be evaluated: {explain(exc)}") from exc
+            finally:
+                world.fuel = fuel
+            if not ok:
                 raise Violation(name)
 
     def effect(self, world: World, effect: str, args: dict[str, Any]) -> str:

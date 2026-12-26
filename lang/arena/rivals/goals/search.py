@@ -253,7 +253,7 @@ class Engine:
         if case.test:
             name = f"test {case.steps['name']!r}"
             try:
-                self.detail = run_scenario(self.app, case.steps) or ""
+                self.detail = run_scenario(self.app, case.steps, check=True) or ""
             except Blind:
                 return None
             if not self.detail or "Blind:" in self.detail or name in self.ignored:
