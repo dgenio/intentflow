@@ -32,7 +32,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install . --group docs
       - run: mkdocs build
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
 
