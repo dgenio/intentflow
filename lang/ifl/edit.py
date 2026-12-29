@@ -26,7 +26,9 @@ from .syntax import (
     blocks,
     parse_declarations,
     parse_expr,
+    parse_program,
     parse_statements,
+    print_program,
     print_statement,
     show,
     strip,
@@ -95,6 +97,14 @@ def run(program: Program, edits: list[dict[str, Any]], library: Any = None) -> t
             for stmt in walk(decl.get("body", [])):
                 stmt.pop("line", None)
     problems = Compiler(new).problems
+    if not problems:
+        try:
+            projected = parse_program(print_program(new))
+        except SyntaxProblem as exc:
+            problems.append(Problem("edit", f"cannot parse the printed program: {exc}"))
+        else:
+            if strip(projected) != strip(new):
+                problems.append(Problem("edit", "printing and parsing the edited program changes it"))
     return (program, problems, done) if problems else (new, [], done)
 
 
@@ -239,7 +249,10 @@ def _set(p: Program, edit: dict[str, Any]) -> None:
     line = whole.sub(lambda _: new, line)
     # Parse the line with empty blocks, then put the old blocks back.
     empty = "{ }" if blocks(body[i]) or "cases" in body[i] else ""
-    stmt = parse_statements(f"{line} {empty}")[0]
+    statements = parse_statements(f"{line} {empty}")
+    if len(statements) != 1:
+        raise EditError("`set` needs exactly one statement. Use `replace` for several.")
+    stmt = statements[0]
     if stmt["do"] != body[i]["do"]:
         raise EditError("`set` cannot change the kind of statement; use `replace`")
     kept = ("id", "note", *(("then", "else", "body", "cases") if empty else ()))
@@ -255,16 +268,24 @@ def _fill(p: Program, edit: dict[str, Any]) -> None:
     if hole.type is None:
         body[i : i + 1] = parse_statements(text or edit["content"], _names(op))
         return assign_ids(p)
-    inner = f"({show(parse_expr(text or edit['content']))})"
+    inner = parse_expr(text or edit["content"])
+
+    def substitute(node: Any) -> Any:
+        if not isinstance(node, tuple):
+            return node
+        if node[:2] == ("hole", name):
+            return inner
+        return tuple(map(substitute, node))
 
     def filled(node: Any) -> Any:
         """Every expression of the statement itself, but not of the blocks under it."""
         if isinstance(node, str) and f"?{name}" in node:
-            return show(parse_expr(re.sub(rf"\?{name}\b", lambda _: inner, node)))
+            return show(substitute(parse_expr(node)))
         return node
 
     for key, value in body[i].items():
-        body[i][key] = {k: filled(v) for k, v in value.items()} if isinstance(value, dict) else filled(value)
+        if key != "note":
+            body[i][key] = {k: filled(v) for k, v in value.items()} if isinstance(value, dict) else filled(value)
 
 
 def _delete(p: Program, edit: dict[str, Any]) -> None:
