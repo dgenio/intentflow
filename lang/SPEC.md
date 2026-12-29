@@ -148,7 +148,10 @@ An edit names a declaration, or a statement by id. The operations are: add, repl
 into a branch, set part of an expression, add a field, variant or flow, and rename.
 
 - A batch is applied **as a whole or not at all**. `--at REV` refuses it if the program has changed since that revision.
-- **Invalid**: the result breaks a static rule. Nothing changes, and every problem is reported.
+- `set` edits one statement. Use `replace` to put several statements in its place. `fill` changes the named hole
+  and leaves the same text in strings and comments alone.
+- **Invalid**: the result breaks a static rule or cannot be printed and parsed back as the same program.
+  Nothing changes, and every problem is reported.
 - **Broken**: it is well formed, but a test, invariant, flow or `ensures` fails. It is kept as a draft next to the
   committed program. The draft can be edited further or discarded.
 - **Committed**: everything that was checked passed. The report says what was checked. The revision, its parent and the

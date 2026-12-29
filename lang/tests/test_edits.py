@@ -179,6 +179,50 @@ def test_diff_shows_renames_moves_and_statement_changes():
     assert "create_payment" not in diff
 
 
+def test_set_on_a_loop_over_a_conditional():
+    source = """fn f(a: bool, xs: [int]) -> int {
+      var total = 0
+      for x in (if a then xs else [7]) {
+        total += x
+      }
+      return total
+    }"""
+    program = edited(source, "set f/s2 7 => 8")
+    assert "for x in (if a then xs else [8]) {" in print_program(program)
+    assert strip(parse_program(print_program(program))) == strip(program)
+
+
+@pytest.mark.parametrize("edit", [
+    "add-field Order where int = 0",
+    "add-value Status none",
+    "add-value Status 3",
+    "add-value Status done(n:int)",  # parses as a different variant, with a parameter
+])
+def test_edits_must_survive_printing_and_parsing(edit):
+    original = parse_program("enum Status { pending }\ntable Order { total: int }")
+    program, problems = apply(original, parse_edits("add-value Status paid\n" + edit))
+    assert problems
+    assert program == original
+    assert "paid" not in program["enums"]["Status"]["variants"]
+
+
+def test_set_cannot_silently_drop_a_second_statement():
+    original = parse_program("fn f(n: int) -> int { var x = 1; x = n; return x }")
+    program, problems = apply(original, parse_edits("set f/s2 n => n; x += 5"))
+    assert problems and "one statement" in str(problems[0])
+    assert program == original
+
+
+def test_fill_only_replaces_the_hole():
+    source = """fn f(n: int) -> text {
+      # Keep ?max in the prompt.
+      return "limit ?max: " + str(min(n, ?max))
+    }"""
+    text = print_program(edited(source, "fill max 3"))
+    assert "# Keep ?max in the prompt." in text
+    assert 'return "limit ?max: " + str(min(n, 3))' in text
+
+
 def test_add_field_can_fill_existing_inserts():
     program = edited(SOURCE, "add-field Refund reason text using \"none given\"\n")
     assert 'reason: "none given"' in print_program(program)

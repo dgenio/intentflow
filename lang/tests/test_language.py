@@ -506,6 +506,46 @@ def test_printed_expressions_mean_the_same():
         assert run(f"fn f(a: int, b: int) -> int {{ return {show(node)} }}", "f", a=3, b=5) is not None
 
 
+def test_conditionals_round_trip_in_expression_positions():
+    rng = random.Random(19)
+    for _ in range(20):
+        x, y = (show(random_expr(rng, 2)) for _ in range(2))
+        value = f"(if a < b then {x} else {y})"
+        cond = f"(if a < b then {value} > 0 else false)"
+        items = f"(if {cond} then [{value}] else [b])"
+        source = f"""
+        table Row {{ n: int = (if true then 0 else 1) }}
+        record Box {{ n: int }}
+        effect send(n: int) -> ok
+        operation store(n: int) {{ insert Row {{ n: n }} }}
+        operation update(a: int, b: int) can send {{
+          let r = insert Row {{ n: {value} }}
+          r.n = {value}
+          call store(n: {value})
+          perform send(n: {value}) {{ ok {{ }} unknown {{ }} }}
+        }}
+        fn f(a: int, b: int) -> int ensures {cond} {{
+          var n = {value}
+          let xs = [{value} for v in {items} where {cond} by {value}]
+          var m = {{{value}: {value} for w in {items} where {cond}}}
+          m[{value}] = {value}
+          if {cond} {{ n = abs({value}) }}
+          while {cond} {{ break }}
+          for i in {items} where {cond} {{ n += {value} }}
+          match (if {cond} then xs[0] else xs[1]) {{ some(z) {{ n = z }} none {{ }} }}
+          require {cond} else bad
+          let box = Box {{ n: {value} }}
+          return {value} + (xs[{value}] ?? {value})
+        }}
+        invariant valid: if true then true else false
+        law check(a: int, b: int) where {cond}: {cond}
+        """
+        program = parse_program(source)
+        text = print_program(program)
+        assert strip(parse_program(text)) == strip(program)
+        assert print_program(parse_program(text)) == text
+
+
 def test_names_cannot_collide_with_generated_code():
     """Variables called like Python words, helpers or generated temporaries."""
     nasty = ["f_total", "m1", "m2", "at", "body", "db", "S", "B", "Fail", "from", "class", "tuple", "v_x", "Map", "result"]

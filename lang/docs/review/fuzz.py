@@ -1,5 +1,5 @@
 """Random well-typed functions: both engines, and print/parse, must agree. python3 fuzz.py SEED SECONDS"""
-import sys, time, random, re
+import sys, time, random
 from h import *
 from ifl.check import Compiler
 seed, secs = int(sys.argv[1]), float(sys.argv[2])
@@ -110,9 +110,8 @@ while time.time()<end:
     t=print_program(p)
     try: q=parse_program(t)
     except Exception as e:
-        if re.search(r"for \w+ in if ", t): known=globals().get("known",0)+1; q=p
-        else: print("REPARSE FAILS",i,e, t.split(chr(10))[e.line-1][:300]); bad+=1; continue
-    if q is not p and (strip(p)!=strip(q) or print_program(q)!=t): print("ROUND TRIP",i); bad+=1
+        print("REPARSE FAILS",i,e); bad+=1; continue
+    if strip(p)!=strip(q) or print_program(q)!=t: print("ROUND TRIP",i); bad+=1
     if Compiler(p).problems: skip+=1; print("PROBLEM",i,Compiler(p).problems[0]); continue
     try: apps=[compile_program(p)[0],interpreted(parse_program(src))]
     except Exception as e: print("CRASH",i,type(e).__name__,str(e)[:200]); bad+=1; continue
@@ -130,4 +129,4 @@ while time.time()<end:
                 if encode(back)!=got[0][1]: print("DECODE",i)
             except Exception as e: print("DECODE",i,ret,got[0][2][:100],e); bad+=1
     n+=1
-print(globals().get("known"),"with the known `for x in if` failure;",n,"programs,",skip,"skipped,",bad,"bad; last seed",i)
+print(n,"programs,",skip,"skipped,",bad,"bad; last seed",i)

@@ -826,7 +826,8 @@ def print_statement(stmt: Stmt) -> str:
     if do == "call":
         return f"{let}call {stmt['op']}({_pairs(stmt['args'])})"
     if do == "for":
-        return f"for {stmt['name']} in {stmt['source']}" + (f" where {stmt['where']}" if "where" in stmt else "")
+        cond = parse_expr(stmt["where"]) if "where" in stmt else None
+        return "for " + _tail(stmt["name"], parse_expr(stmt["source"]), cond)
     return {
         "assign": "{name} = {value}",
         "set": "{row}.{field} = {value}",
