@@ -77,6 +77,21 @@ def test_expressions(expr, type_, expected):
     assert value(expr, type_) == expected
 
 
+@pytest.mark.parametrize(
+    ("default", "reason"),
+    [
+        ("one()", "one"),
+        ("1 / 0", "division by zero"),
+        ("len(A)", "A"),
+        ("put([1], 2, 3)[0] ?? 0", "no element 2"),
+    ],
+)
+def test_a_bad_table_default_is_a_program_error(default, reason):
+    source = "fn one() -> int { return 1 }\ntable A { x: int }\n" + f"table T {{ a: int = {default} }}"
+    text = problems(source)
+    assert "default" in text and reason in text
+
+
 def test_functions_loops_recursion_and_variants():
     source = """
     enum Tree { leaf, node(left: Tree, v: int, right: Tree) }

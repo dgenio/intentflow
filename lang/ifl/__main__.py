@@ -5,16 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
 from .edit import HELP, EditError
 from .host import ProgramError, compile_program
 from .interp import interpreted
-from .project import Project
+from .project import Project, check_steps
 from .syntax import Program, SyntaxProblem, parse_program, print_program
 from .values import encode
-from .world import Fail, Script, Undecided, Violation, explain, run_call, run_scenario
+from .world import Crash, Fail, Script, Undecided, Violation, explain, run_call, run_scenario
 
 
 def build() -> argparse.ArgumentParser:
@@ -106,6 +107,8 @@ def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
         if params is None:
             raise EditError(f"no fn or operation {args.name!r}")
         given = json.loads(args.args)
+        if not isinstance(given, dict):
+            raise EditError(f"arguments to {args.name} must be a JSON object")
         if set(given) != set(params):
             raise EditError(f"{args.name} takes {', '.join(params) or 'nothing'}")
         values = {k: app.schema.decode(params[k], v) for k, v in given.items()}
@@ -120,7 +123,9 @@ def execute(args: argparse.Namespace, stdin: str = "") -> tuple[bool, str]:
     if args.command == "run":
         seen: dict[str, Any] = {}
         app.invariants["_"] = lambda world: bool(seen.update(world.state) or True)
-        problem = run_scenario(app, {"steps": json.loads(stdin if args.steps == "-" else args.steps)}, check=True)
+        steps = json.loads(stdin if args.steps == "-" else args.steps)
+        check_steps(steps, "run")
+        problem = run_scenario(app, {"steps": steps}, check=True)
         rows = {i: r for t in seen.get("t", {}).values() for i, r in t.items()}
         lines = [f"{i}: {json.dumps(encode(r))}" for i, r in rows.items()]
         lines += [f"applied {e}: {json.dumps(encode(c))}" for e, calls in seen.get("l", {}).items() for c in calls]
@@ -177,6 +182,8 @@ TOOLS: dict[str, tuple[str, dict[str, Any], list[str]]] = {
 
 
 def call_tool(root: str, name: str, given: dict[str, Any]) -> tuple[bool, str]:
+    if not isinstance(given, dict):
+        return False, "tool arguments must be a JSON object"
     argv = ["-C", root, name]
     for flag in ("at", "since", "change_contracts", "dry_run", "ask"):
         if given.get(flag):
@@ -190,12 +197,26 @@ def call_tool(root: str, name: str, given: dict[str, Any]) -> tuple[bool, str]:
 
 def serve(root: str) -> None:
     for line in sys.stdin:
-        request = json.loads(line) if line.strip() else {}
-        if "id" not in request:
+        if not line.strip():
             continue
-        method, params = request["method"], request.get("params", {})
-        reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request["id"]}
-        if method == "initialize":
+        reply: dict[str, Any] = {"jsonrpc": "2.0", "id": None}
+        try:
+            request = json.loads(line)
+        except (ValueError, RecursionError):
+            reply["error"] = {"code": -32700, "message": "not valid JSON"}
+            print(json.dumps(reply), flush=True)
+            continue
+        if not isinstance(request, dict):
+            request = {}
+        method, params = request.get("method"), request.get("params", {})
+        if isinstance(method, str) and "id" not in request:  # notification
+            continue
+        reply["id"] = request.get("id")
+        if not isinstance(method, str):
+            reply["error"] = {"code": -32600, "message": "expected a request with a method"}
+        elif not isinstance(params, dict) or (method == "tools/call" and not isinstance(params.get("name"), str)):
+            reply["error"] = {"code": -32602, "message": "expected an object of parameters and a tool name for tools/call"}
+        elif method == "initialize":
             reply["result"] = {
                 "protocolVersion": params.get("protocolVersion", "2025-06-18"),
                 "capabilities": {"tools": {}},
@@ -210,9 +231,13 @@ def serve(root: str) -> None:
             }
         elif method == "tools/call" and params.get("name") in TOOLS:
             try:
-                ok, text = call_tool(root, params["name"], params.get("arguments", {}))
+                # Even argparse's help must stay off the protocol stream.
+                with redirect_stdout(sys.stderr):
+                    ok, text = call_tool(root, params["name"], params.get("arguments", {}))
             except SystemExit:
                 ok, text = False, "bad arguments"
+            except (Crash, Undecided, Violation, Exception) as exc:  # noqa: BLE001 - isolate each tool call
+                ok, text = False, explain(exc)
             reply["result"] = {"content": [{"type": "text", "text": text}], "isError": not ok}
         elif method == "ping":
             reply["result"] = {}

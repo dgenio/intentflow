@@ -116,6 +116,36 @@ def test_a_broken_law_gives_a_small_input():
         assert verdict.args == {"xs": (0, 1)}
 
 
+@pytest.mark.parametrize(
+    ("body", "state", "detail"),
+    [
+        ("{ return 1 / n }", "broken", "division by zero"),
+        ("{ fail missing }", "broken", "fails with missing"),
+        ("ensures result > 0 { return n }", "broken", "ensures of f"),
+        ("{ return ?answer }", "open", "?answer"),
+    ],
+)
+def test_a_problem_in_where_has_an_input(body, state, detail):
+    source = f"fn f(n: int) -> int {body}\nlaw positive(n: int) where f(n) > 0: true"
+    for app in both(source):
+        verdict = check_law(app, "positive", {"n": [0]})
+        assert verdict.state == state and verdict.args == {"n": 0}
+        assert detail in verdict.text()
+
+
+def test_a_broken_law_shows_both_sides_with_a_variant(tmp_path):
+    start(tmp_path, """
+    enum Shape { circle(r: int) }
+    fn area(s: Shape) -> int {
+      match s { circle(r) { return 3 * r * r } }
+    }
+    law wrong(r: int): area(circle(r)) == r
+    """)
+    ok, report = ifl(tmp_path, "check")
+    assert not ok
+    assert "BROKEN wrong at (r: 1): area(circle(r)) is 3, but r is 1" in report
+
+
 def test_a_law_that_no_input_satisfies_is_not_a_pass(tmp_path):
     start(tmp_path, "fn f(n: int) -> int { return n }\nlaw rare(n: int) where n == 123456: f(n) == 1\n")
     assert "NOT TESTED" in ifl(tmp_path, "check")[1]
