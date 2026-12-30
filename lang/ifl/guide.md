@@ -62,13 +62,20 @@ fn top(source: text, n: int) -> [text] {
 
 `ensures result >= 0` between a routine's header and its `{` is checked whenever it returns. An `invariant` is about the tables and must hold after every step. A `law` is about functions: it is tested on a few hundred generated inputs that satisfy its `where`, which is evidence and not a proof.
 
+A false `where` skips that input. If either the condition or the law fails, the checker shows the input. Reaching a hole leaves the law undecided.
+Table defaults are computed when the program loads. They can use built-ins and construct values, but cannot call a `fn` or read tables or effects.
+
 **Not decided yet:** write `?name` where an expression or a statement is missing. The program still runs; a call that needs the decision stops there and shows the values known at that point and what is left to do. `./ifl try name 'e1' 'e2'` tests candidates and shows an input that tells the good ones apart. `fill name EXPRESSION` decides it. If the requirements leave something open that changes what the program does, leave it open here or say so in your report. Do not guess in silence.
 
 `./ifl edit --ask` also lists choices that the change makes and that no law or invariant makes, each with a small case.
 
 # Tools
 
-`./ifl overview` lists all declarations. `./ifl show NAME...` prints them with statement ids. `./ifl deps NAME` (also `Table.field`, or an effect) says what reads, writes, calls or constrains it. `./ifl check` type-checks, runs `tests.json` and explores. `./ifl run 'JSON steps'` runs a scenario and prints the final state. `./ifl call NAME 'JSON arguments'` calls one routine. `tests.json` (scenarios) and `explore.json` (sample values) are plain files: edit them directly, also when a task makes an old test wrong.
+`./ifl overview` lists all declarations. `./ifl show NAME...` prints them with statement ids. `./ifl deps NAME` (also `Table.field`, or an effect) says what reads, writes, calls or constrains it. `./ifl check` type-checks, runs `tests.json` and explores.
+
+`./ifl call NAME 'JSON arguments'` calls one routine with a JSON object. `./ifl run 'JSON steps'` runs a list of steps such as `[{"call":"total","args":{"lines":[]},"returns":0}]` and prints the final state. Use `"args":{}` for a call without arguments.
+
+`tests.json` lists tests, each with a `name` and `steps`. In `explore.json`, `seed` lists successful operation calls, `samples` gives a non-empty list per parameter or type, and `bounds` sets limits such as `{"depth":3}`. Edit these files directly, also when a task makes an old test wrong.
 
 `./ifl edit` reads edits from stdin and applies them all or nothing. Statements are addressed as `operation/s3`:
 

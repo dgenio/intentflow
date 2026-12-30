@@ -6,7 +6,7 @@ from typing import Any
 
 from .check import Compiler, pyname
 from .syntax import Program
-from .world import App
+from .world import App, explain
 
 
 class ProgramError(Exception):
@@ -22,7 +22,11 @@ def compile_program(program: Program, wrap: dict[str, Any] | None = None) -> tup
         raise ProgramError(compiled.problems)
     names: dict[str, Any] = {}
     # dont_inherit: this file's __future__ import would turn annotations into text.
-    exec(compile(compiled.source, "<ifl>", "exec", dont_inherit=True), names)  # noqa: S102 - our own output
+    try:
+        exec(compile(compiled.source, "<ifl>", "exec", dont_inherit=True), names)  # noqa: S102 - our own output
+    except (ArithmeticError, IndexError) as exc:
+        # The only expressions evaluated before a call are table defaults.
+        raise ProgramError([f"invalid table default: {explain(exc)}"]) from None
     for name, around in (wrap or {}).items():
         kind = "FUNCTIONS" if name in names["FUNCTIONS"] else "OPERATIONS"
         names[kind][name] = names[f"f_{name}"] = around(names[f"f_{name}"])

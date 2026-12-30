@@ -227,6 +227,91 @@ def test_command_line_and_mcp_agree(project):
     assert replies[4]["result"]["content"][0]["text"] == cli("show", "cancel")
 
 
+def mcp(root, stdin):
+    command = [sys.executable, "-m", "ifl", "-C", str(root), "mcp"]
+    run = subprocess.run(command, input=stdin, capture_output=True, text=True, cwd=LANG, check=True)
+    return [json.loads(line) for line in run.stdout.splitlines()]
+
+
+def test_mcp_keeps_answering_after_a_broken_law(tmp_path):
+    (tmp_path / "program.ifl").write_text("law ratio(a: int, b: int) where a / b > 1: true")
+    requests = [
+        {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name}}
+        for i, name in enumerate(("check", "overview"), 1)
+    ]
+    first, second = mcp(tmp_path, "\n".join(map(json.dumps, requests)))
+    assert first["id"] == 1 and first["result"]["isError"]
+    assert "BROKEN ratio at (a: 0, b: 0)" in first["result"]["content"][0]["text"]
+    assert "division by zero" in first["result"]["content"][0]["text"]
+    assert second["id"] == 2 and not second["result"]["isError"]
+    assert "law ratio" in second["result"]["content"][0]["text"]
+
+
+def test_mcp_keeps_the_stream_usable_after_bad_requests_and_tool_errors(tmp_path):
+    (tmp_path / "program.json").write_text("[]")  # unexpected error inside the tool
+    requests = [
+        {"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": []},
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "check"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "show", "arguments": {"names": ["--help"]}}},
+        {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+    ]
+    bad, invalid, failed, help_, ping = mcp(tmp_path, "{\n" + "\n".join(map(json.dumps, requests)))
+    assert bad["error"]["code"] == -32700 and bad["id"] is None
+    assert invalid["id"] == 0 and invalid["error"]["code"] == -32602
+    assert failed["id"] == 1 and failed["result"]["isError"]
+    assert help_["id"] == 2 and help_["result"]["isError"]
+    assert ping["id"] == 3 and ping["result"] == {}
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (["call", "valid", "5"], "JSON object"),
+        (["call", "valid", "[]"], "JSON object"),
+        (["call", "size", '{"s":{"circle":5}}'], "Shape.circle"),
+        (["run", '{"call":"make"}'], "list"),
+        (["run", '[{"expect":[]}]'], "expect"),
+        (["run", '[{"call":"make"}]'], "args"),
+        (["run", '[{"call":"make","args":[]}]'], "args"),
+        (["run", '[{"call":"make","args":{},"effects":1}]'], "effects"),
+    ],
+)
+def test_malformed_calls_say_what_is_expected(tmp_path, command, expected):
+    (tmp_path / "program.ifl").write_text(SHAPES + "fn valid(n: int) -> bool { return n > 0 }")
+    ok, text = guarded(build().parse_args(["-C", str(tmp_path), *command]))
+    assert not ok and expected in text
+
+
+@pytest.mark.parametrize(
+    ("file", "data", "expected"),
+    [
+        ("explore.json", [], "object"),
+        ("explore.json", {"bounds": {"dept": 3}}, "dept"),
+        ("explore.json", {"bounds": {"depth": "2"}}, "depth"),
+        ("explore.json", {"bounds": {"depth": False}}, "integer"),
+        ("explore.json", {"seed": [{"call": "make"}]}, "args"),
+        ("explore.json", {"seed": [{"call": "one", "args": {}}]}, "operation"),
+        ("explore.json", {"seed": [{"call": "stop", "args": {}, "fails": "no"}]}, "successfully"),
+        ("explore.json", {"samples": {"int": []}}, "int"),
+        ("tests.json", {}, "list"),
+        ("tests.json", [{"steps": []}], "name"),
+        ("tests.json", [{"name": "example"}], "steps"),
+        ("tests.json", [{"name": "example", "steps": [{"call": "make"}]}], "args"),
+    ],
+)
+def test_bad_configuration_names_the_file_and_mistake(tmp_path, file, data, expected):
+    (tmp_path / "program.ifl").write_text("fn one() -> int { return 1 }\noperation make() { }\noperation stop() { fail no }")
+    (tmp_path / file).write_text(json.dumps(data))
+    ok, text = guarded(build().parse_args(["-C", str(tmp_path), "check"]))
+    assert not ok and file in text and expected in text
+
+
+def test_invalid_json_names_the_file(tmp_path):
+    (tmp_path / "tests.json").write_text("[")
+    ok, report = Project(tmp_path).check()
+    assert not ok and "tests.json" in report and "not valid JSON" in report
+
+
 @pytest.mark.parametrize(
     ("name", "expected"),
     [

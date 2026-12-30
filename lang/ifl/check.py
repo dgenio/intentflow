@@ -884,6 +884,10 @@ class Compiler:
                     except _Bad:
                         self.skipped()
                 fields.append(f"{name!r}: ({spec['type']!r}, {default})")
+            if self.now.calls:
+                self.problem(f"table defaults cannot call functions: {', '.join(sorted(self.now.calls))}")
+            if self.now.reads:
+                self.problem(f"table defaults cannot read state: {', '.join(sorted(self.now.reads))}")
             tables.append(f"    {table!r}: {{{', '.join(fields)}}},\n")
             for name in decl.get("flows", {}):
                 pairs = decl["flows"][name]

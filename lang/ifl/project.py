@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +52,64 @@ WORD = {"invariants": "invariant", "laws": "law"}
 
 
 def load_json(path: Path, default: Any) -> Any:
-    return json.loads(path.read_text()) if path.exists() else default
+    try:
+        return json.loads(path.read_text()) if path.exists() else default
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path.name} is not valid JSON: {exc}") from None
+
+
+def check_steps(steps: Any, where: str) -> None:
+    """Check the JSON shared by run, tests and the exploration seed."""
+    if not isinstance(steps, list):
+        raise ValueError(f"{where} must be a list of steps")
+    for number, step in enumerate(steps, 1):
+        at = f"{where}, step {number}"
+        if not isinstance(step, dict) or not ("call" in step or "expect" in step or "applied" in step):
+            raise ValueError(f"{at}: expected an object with call, expect or applied")
+        if "call" in step:
+            if not isinstance(step["call"], str):
+                raise ValueError(f"{at}: call must name a routine")
+            if not isinstance(step.get("args"), dict):
+                raise ValueError(f"{at}: args must be a JSON object, even for a call with no arguments")
+            effects = step.get("effects", [])
+            if not isinstance(effects, list) or not all(isinstance(e, str) for e in effects):
+                raise ValueError(f"{at}: effects must be a list of outcomes")
+        for key in ("expect", "applied"):
+            if key in step and not isinstance(step[key], dict):
+                raise ValueError(f"{at}: {key} must be a JSON object")
+
+
+def scenarios(root: Path) -> list[dict[str, Any]]:
+    tests = load_json(root / "tests.json", [])
+    if not isinstance(tests, list):
+        raise ValueError("tests.json must be a list of tests")
+    for number, test in enumerate(tests, 1):
+        if not isinstance(test, dict) or not isinstance(test.get("name"), str):
+            raise ValueError(f"tests.json: test {number} needs a name and a list of steps")
+        check_steps(test.get("steps"), f"tests.json: test {test['name']!r}")
+    return tests
+
+
+def exploration(root: Path) -> dict[str, Any]:
+    config = load_json(root / "explore.json", {})
+    if not isinstance(config, dict):
+        raise ValueError("explore.json must be an object with optional seed, samples and bounds")
+    samples, bounds = config.get("samples", {}), config.get("bounds", {})
+    if not isinstance(samples, dict):
+        raise ValueError("explore.json: samples must be an object of lists")
+    for name, values in samples.items():
+        if not isinstance(values, list) or not values:
+            raise ValueError(f"explore.json: samples for {name} must be a non-empty list")
+    if not isinstance(bounds, dict):
+        raise ValueError("explore.json: bounds must be an object")
+    known = [f.name for f in fields(Bounds)]
+    for name, value in bounds.items():
+        if name not in known:
+            raise ValueError(f"explore.json: unknown bound {name!r}" + Compiler.hint(name, known))
+        if type(value) is not int or value < 0:
+            raise ValueError(f"explore.json: {name} must be a non-negative integer")
+    check_steps(config.get("seed", []), "explore.json seed")
+    return config
 
 
 ASK = "Does the task settle these? For each one that it does not, say so in your report, or leave it open as a ?hole."
@@ -69,8 +127,14 @@ def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[s
     """Run tests, then explore. Works for any App, whatever language made it.
 
     `contracts` are functions with `ensures` that need no state to run. `progress` also looks for rows that can never move on."""
-    config = load_json(root / "explore.json", {})
-    tests, lines, failed, open_ = load_json(root / "tests.json", []), [], 0, 0
+    config = exploration(root)
+    seed = config.get("seed", [])
+    for number, step in enumerate(seed, 1):
+        if step.get("call") not in app.operations:
+            raise ValueError(f"explore.json seed, step {number}: expected an operation call, got {step.get('call')!r}")
+        if "fails" in step or any(e.partition(":")[0] == "crash" for e in step.get("effects", [])):
+            raise ValueError(f"explore.json seed, step {number}: a seed operation must finish successfully")
+    tests, lines, failed, open_ = scenarios(root), [], 0, 0
     for test in tests:
         problem = run_scenario(app, test)
         if isinstance(problem, Open):
@@ -88,12 +152,12 @@ def check_app(app: App, root: Path, scope: Slice | None = None, contracts: set[s
         lines.append(f"contracts: {broken.text()}" if broken else f"contracts: hold for {tried}")
         ok &= not broken
     if app.operations and (app.invariants or (root / "explore.json").exists()):
-        if problem := run_scenario(app, {"steps": config.get("seed", [])}):
+        if problem := run_scenario(app, {"steps": seed}):
             how = "undecided" if isinstance(problem, Open) else "FAILED"
             return ok and how != "FAILED", "\n".join([*lines, f"{how} seed of explore.json: {problem}", "exploration: not run"])
         report = explore(
             app,
-            config.get("seed", []),
+            seed,
             config.get("samples", {}),
             Bounds(**config.get("bounds", {})),
             scope and scope.invariants,
@@ -416,7 +480,7 @@ class Project:
         return {**program, **{k: {**program[k], **extra[k]} for k in KINDS}}
 
     def samples(self) -> Samples:
-        return load_json(self.root / "explore.json", {}).get("samples", {})
+        return exploration(self.root).get("samples", {})
 
     def laws(self, program: Program, names_: list[str]) -> Result:
         """Test laws. For a broken comparison, say what its two sides are."""
@@ -428,6 +492,8 @@ class Project:
             node = parse_expr(program["laws"][name]["expr"])
             if verdict.state == "broken" and not verdict.detail and node[0] == "bin" and node[1] in ("==", "<=", ">=", "<", ">"):
                 run_ = Interpreter(program, compiled, app)
+                # The checker resolved variant constructors in the whole expression.
+                run_.where = (program["laws"][name], "expr")
                 world = app.world(app, app.empty_state(), Script([]))
                 sides = [f"{show(n)} is {json.dumps(encode(run_.expr(world, n, verdict.args)))}" for n in node[2:]]
                 verdict.detail = ", but ".join(sides)
@@ -506,12 +572,11 @@ class Project:
 
     def check(self) -> Result:
         try:
-            program = self.load()
+            return self.verify(self.load())
         except SyntaxProblem as exc:
             return False, f"syntax error: {exc}"
-        if problems := Compiler(self.whole(program)).problems:
-            return False, "\n".join(map(str, problems))
-        return self.verify(program)
+        except (ProgramError, ValueError) as exc:
+            return False, str(exc)
 
     def release(self) -> Result:
         """Only a finished program can be released: nothing open, broken, or left untested."""
@@ -543,7 +608,7 @@ class Project:
             app,
             variants(old, program, ready, lambda p, wrap: compile_program(self.whole(p), wrap)[0]),
             lambda name: [law for law in whole["laws"] if name in facts[law].calls],
-            load_json(self.root / "explore.json", {}),
+            exploration(self.root),
         )
         if not found:
             return ""

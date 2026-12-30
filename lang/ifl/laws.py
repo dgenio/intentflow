@@ -132,14 +132,12 @@ def test_law(app: App, name: str, samples: Samples) -> Verdict:
     def world() -> Any:
         return app.world(app, app.empty_state(), Script([]), FUEL)
 
-    def applies(args: Args) -> bool:
+    def outcome(args: Args, *, where_only: bool = False) -> tuple[str, str]:
         try:
-            return where(world(), *args.values())
-        except Fail:
-            return False
-
-    def outcome(args: Args) -> tuple[str, str]:
-        try:
+            if not where(world(), *args.values()):
+                return "skip", ""
+            if where_only:
+                return "applies", ""
             return ("holds", "") if holds(world(), *args.values()) else ("broken", "")
         except Fail as exc:
             return "broken", f"a function fails with {exc.code}"
@@ -150,11 +148,14 @@ def test_law(app: App, name: str, samples: Samples) -> Verdict:
         except Exception as exc:  # noqa: BLE001 - an error in the program is a finding
             return "broken", explain(exc)
 
-    found, open_ = inputs(app, params, samples, name, applies), None
+    # Keep inputs where the condition itself needs reporting. A false condition
+    # excludes an input both during sampling and when shrinking a counterexample.
+    found = inputs(app, params, samples, name, lambda a: outcome(a, where_only=True)[0] != "skip")
+    open_ = None
     for i, args in enumerate(found, 1):
         state, detail = outcome(args)
         if state == "broken":
-            args = shrink(args, lambda a: applies(a) and outcome(a)[0] == "broken")
+            args = shrink(args, lambda a: outcome(a)[0] == "broken")
             return Verdict(name, "broken", i, args, outcome(args)[1])
         if state == "open" and not open_:
             open_ = Verdict(name, "open", i, args, detail)

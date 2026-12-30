@@ -199,7 +199,7 @@ class Schema:
         return {k: self.decode(params[k], v) for k, v in data.items()}
 
     def _fields(self, name: str, fields: dict[str, str], data: dict[str, Any]) -> Any:
-        if set(data) != set(fields):
+        if not isinstance(data, dict) or set(data) != set(fields):
             raise ValueError(f"{name} needs exactly the fields {', '.join(fields)}")
         return self.shapes[name](*(self.decode(t, data[f]) for f, t in fields.items()))
 
